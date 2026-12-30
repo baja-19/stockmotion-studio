@@ -1,12 +1,14 @@
-# StockMotion Studio 0.9.1 (PRD v8, menuju 1.0)
+# StockMotion Studio 0.9.2 (menuju 1.0)
 
 ## Jalankan di Windows 10/11
 1. Ekstrak ZIP ke folder baru. Data lama di `%APPDATA%\id.stockmotion.studio` tetap dipakai.
 2. Bila punya `bin\ffmpeg.exe` dan `bin\ffprobe.exe` dari versi lama, salin ke folder `bin`. Bila tidak, diunduh otomatis (perlu internet).
 3. Klik dua kali **`JALANKAN.bat`**. Chrome atau Edge harus terpasang.
 
-`bin\StockMotion.exe` dibuat dari Linux (target GNU) dan **belum saya uji di Windows**. Tidak ditandatangani,
-jadi Windows mungkin memberi peringatan. Bila tidak terbuka, pakai `BUILD-WINDOWS.bat` (perlu Rust dan Visual Studio C++ Build Tools).
+Unduh ZIP dari halaman **Releases** di GitHub. `bin\StockMotion.exe` di ZIP itu dibuat di runner GitHub (Windows),
+**belum diuji di laptop**, dan tidak ditandatangani, jadi Windows SmartScreen bisa memberi peringatan.
+`BUILD-WINDOWS.bat` dan `BUILD-INSTALLER.bat` butuh kode sumber dari repo, bukan ZIP rilis.
+Perubahan tiap versi ada di `CHANGELOG.md`.
 
 ## Uji di laptop, lalu kirim hasilnya
 1. **`UJI-LAPTOP.bat`** (beberapa menit), kirim `hasil-uji\hasil-uji.txt`. Menguji K-01, K-04, K-05, waktu per tahap, dan AMD vs CPU.

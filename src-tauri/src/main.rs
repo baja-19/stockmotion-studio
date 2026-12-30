@@ -46,6 +46,22 @@ fn measure(a: &[String]) -> Result<(), String> {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    /// R-01/R-02: satu versi di konfigurasi, judul jendela, judul halaman, dan catatan.
+    #[test]
+    fn versi_sama_di_semua_tempat() {
+        let v = env!("CARGO_PKG_VERSION");
+        let title = format!("StockMotion Studio {v}");
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(conf["version"], v);
+        assert_eq!(conf["app"]["windows"][0]["title"], title.as_str());
+        assert!(include_str!("../../ui/index.html").contains(&format!("<title>{title}</title>")));
+        assert!(include_str!("../../BACA-DULU.md").starts_with(&format!("# {title}")));
+        assert!(include_str!("../../CHANGELOG.md").contains(&format!("\n## {v}")));
+    }
+}
+
 fn cli(a: &[String]) -> i32 {
     if a.first().is_some_and(|x| x == "--ukur") { let r = measure(a); browser::drain(); return match r { Ok(()) => 0, Err(e) => { eprintln!("{e}"); 1 } }; }
     if a.first().is_some_and(|x| x == "--baseline") { let r = baseline::run(&a[1..]); browser::drain(); return match r { Ok(()) => 0, Err(e) => { eprintln!("{e}"); 1 } }; }
