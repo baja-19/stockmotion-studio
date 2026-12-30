@@ -157,6 +157,14 @@ pub struct Plan {
     pub gpu_renderer: String, pub stages: String,
 }
 
+/// Sisa waktu render. Sebelum tiap worker menuntaskan satu potongan, encoder masih menampung frame
+/// sehingga laju tangkap tampak jauh lebih cepat daripada sebenarnya: pakai rencana kalibrasi dulu.
+fn eta(measured: bool, planned: f64, left: f64, spent: f64, elapsed: f64) -> f64 {
+    if !measured { return (planned - elapsed).max(left * 0.5); }
+    // Kecepatan nyata dibandingkan rencana, lalu dibobot sesuai bagian yang belum dirender.
+    left * if spent > 0.0 { elapsed / spent } else { 1.0 }
+}
+
 fn cost_at(samples: &[(u64, f64)], f: u64) -> f64 { samples.iter().min_by_key(|x| x.0.abs_diff(f)).map(|x| x.1).unwrap_or(1.0) }
 
 pub fn estimate(local: &Local, raw: &Settings) -> Result<Plan, String> {
@@ -431,6 +439,8 @@ pub fn render(local: &Local, raw: &Settings, work: &Path, ctl: &Arc<Control>, pr
     let planned = |i: u64| -> f64 { (0..seg_frames(i)).map(|k| cost_at(&fixed.samples, start + i * fixed.segment + k)).sum() };
     let remaining_cost = Mutex::new(pending.iter().map(|i| planned(*i)).sum::<f64>());
     let spent_cost = Mutex::new(0.0f64);
+    let planned_all = *remaining_cost.lock().unwrap();
+    let finished = AtomicU64::new(0);
     let queue = Mutex::new(pending);
     let done = AtomicU64::new(done_before);
     let failed = AtomicBool::new(false);
@@ -469,9 +479,8 @@ pub fn render(local: &Local, raw: &Settings, work: &Path, ctl: &Arc<Control>, pr
                                 let left = { let mut r = remaining_cost.lock().unwrap(); *r = (*r - c).max(0.0); *r };
                                 let spent = { let mut s = spent_cost.lock().unwrap(); *s += c; *s };
                                 let elapsed = began.elapsed().as_secs_f64();
-                                // Kecepatan nyata dibandingkan rencana, lalu dibobot sesuai bagian yang belum dirender.
-                                let ratio = if spent > 0.0 { elapsed / spent } else { 1.0 };
-                                progress(Progress { done: d, total, fps: d.saturating_sub(done_before) as f64 / elapsed.max(0.001), elapsed, eta: left * ratio, workers });
+                                let remaining = eta(finished.load(Ordering::SeqCst) >= workers as u64, planned_all, left, spent, elapsed);
+                                progress(Progress { done: d, total, fps: d.saturating_sub(done_before) as f64 / elapsed.max(0.001), elapsed, eta: remaining, workers });
                             }
                             Ok(false)
                         })();
@@ -481,7 +490,9 @@ pub fn render(local: &Local, raw: &Settings, work: &Path, ctl: &Arc<Control>, pr
                     })?;
                     if stopped { drop(enc); let _ = fs::remove_file(&part); return Ok(()); }
                     enc.finish()?;
-                    fs::rename(&part, seg_path(i)).map_err(|e| e.to_string())
+                    fs::rename(&part, seg_path(i)).map_err(|e| e.to_string())?;
+                    finished.fetch_add(1, Ordering::SeqCst);
+                    Ok(())
                 })();
                 if result.is_err() { done.fetch_sub(counted, Ordering::SeqCst); let _ = fs::remove_file(&part); }
                 result
@@ -619,6 +630,17 @@ pub fn loop_check(local: &Local, raw: &Settings) -> Result<Loop, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn k02_video_pendek_memakai_rencana_sebelum_potongan_pertama_selesai() {
+        // Angka kasus nyata: rencana 13 dtk, 10% frame sudah ditangkap setelah 1,5 dtk.
+        let early = 1.5 + eta(false, 13.0, 11.7, 1.3, 1.5);
+        assert!((early - 13.0).abs() / 13.0 <= 0.15, "{early}");
+        // Rencana yang terlalu optimistis tidak boleh memberi sisa waktu nol.
+        assert!(eta(false, 5.0, 4.0, 1.0, 9.0) >= 2.0);
+        // Setelah terukur: mesin dua kali lebih lambat dari rencana, sisa ikut dua kali.
+        assert_eq!(eta(true, 13.0, 6.0, 7.0, 14.0), 12.0);
+    }
     fn st(w: u32, h: u32, ss: bool) -> Settings { Settings { width: w, height: h, supersample: ss, format: "mp4-h265".into(), ..Default::default() } }
     #[test] fn pesan_disk_kurang() {
         assert_eq!(disk_error(1e9, 2e9), None);
