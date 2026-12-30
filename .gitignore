@@ -1,0 +1,14 @@
+bin/
+src-tauri/target/
+node_modules/
+hasil*/
+laporan/
+*.log
+*-log.txt
+*.mp4
+*.mov
+*.webm
+.env
+*.db
+*.sqlite
+*key*.json

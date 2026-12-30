@@ -1,0 +1,566 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>New Year 2027 — The Midnight Story</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#000}canvas{display:block;width:100%;height:100%;object-fit:contain}</style></head>
+<body><canvas id="stage"></canvas>
+<script>
+"use strict";
+/* NEW YEAR 2027 — THE MIDNIGHT STORY (60 s, seamless loop, 16:9)
+   1 Orbit 0-9 | 2 Clockwork 9-19 | 3 City 19-28 | 4 Lantern Lake 28-38 | 5 Countdown 38-48 | 6 Celebration 48-60 */
+const D = 60, TAU = Math.PI * 2;
+const SERIF = 'Didot, "Bodoni MT", "Playfair Display", Georgia, serif';
+const SANS = 'Montserrat, "Segoe UI", "Helvetica Neue", Arial, sans-serif';
+const COL = ["#ffd36b", "#63dcff", "#ff6fb0", "#86ffb4", "#c29bff", "#ff8a4c", "#ffffff"];
+const main = document.getElementById("stage"), mctx = main.getContext("2d");
+let W, H, U, buf, bctx, ctx, S, GL = {};
+
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const smooth = (a, b, v) => { const q = clamp((v - a) / (b - a)); return q * q * (3 - 2 * q); };
+const lerp = (a, b, q) => a + (b - a) * q;
+const mod = (v, m) => ((v % m) + m) % m;
+const outCubic = (q) => 1 - Math.pow(1 - clamp(q), 3);
+const inOut = (q) => { q = clamp(q); return q < 0.5 ? 4 * q * q * q : 1 - Math.pow(-2 * q + 2, 3) / 2; };
+
+function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const make = (w, h) => { const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; };
+const list = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+
+/* ---------- drawing helpers ---------- */
+function glowSprite(color) {
+  if (GL[color]) return GL[color];
+  const c = make(128, 128), g = c.getContext("2d"), r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  r.addColorStop(0, color); r.addColorStop(0.2, color + "99"); r.addColorStop(0.5, color + "22"); r.addColorStop(1, color + "00");
+  g.fillStyle = r; g.fillRect(0, 0, 128, 128);
+  return (GL[color] = c);
+}
+function glow(color, x, y, r, a = 1) {
+  if (a <= 0.004 || r <= 0) return;
+  const old = ctx.globalAlpha;
+  ctx.globalAlpha = old * Math.min(1, a);
+  ctx.drawImage(glowSprite(color), x - r, y - r, r * 2, r * 2);
+  ctx.globalAlpha = old;
+}
+const add = () => (ctx.globalCompositeOperation = "lighter");
+const normal = () => { ctx.globalCompositeOperation = "source-over"; ctx.globalAlpha = 1; };
+function sky(stops, y1 = H) {
+  const g = ctx.createLinearGradient(0, 0, 0, y1);
+  stops.forEach((c, i) => g.addColorStop(i / (stops.length - 1), c));
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+}
+function disc(x, y, r, fill) { ctx.fillStyle = fill; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); }
+function line(x1, y1, x2, y2, color, width, a = 1) {
+  ctx.globalAlpha = a; ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.globalAlpha = 1;
+}
+function text(str, x, y, size, { spacing = 0.12, font = SERIF, weight = 400, fill = "#fff", alpha = 1, glowColor = null } = {}) {
+  if (alpha <= 0.004) return;
+  ctx.save();
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.font = `${weight} ${size}px ${font}`; ctx.letterSpacing = `${spacing * size}px`;
+  const w = ctx.measureText(str).width, max = W * 0.84;
+  if (w > max) { size *= max / w; ctx.font = `${weight} ${size}px ${font}`; ctx.letterSpacing = `${spacing * size}px`; }
+  ctx.globalAlpha = alpha;
+  ctx.shadowColor = glowColor || "rgba(0,0,0,.85)"; ctx.shadowBlur = 26 * U;
+  ctx.fillStyle = fill; ctx.fillText(str, x + spacing * size / 2, y);
+  ctx.restore();
+}
+/* Caption that rises, holds, then drifts away. */
+function caption(str, sub, lt, a, b, y = H * 0.82) {
+  const al = smooth(a, a + 0.9, lt) * (1 - smooth(b - 0.7, b, lt));
+  if (al <= 0) return;
+  const rise = (1 - outCubic((lt - a) / 1.4)) * 34 * U;
+  ctx.save(); ctx.translate(W / 2, y + 30 * U); ctx.scale(1, 0.17);
+  const scrim = ctx.createRadialGradient(0, 0, 0, 0, 0, 800 * U);
+  scrim.addColorStop(0, `rgba(2,3,14,${0.82 * al})`); scrim.addColorStop(0.6, `rgba(2,3,14,${0.55 * al})`); scrim.addColorStop(1, "rgba(2,3,14,0)");
+  disc(0, 0, 800 * U, scrim); ctx.restore();
+  text(str, W / 2, y + rise, 56 * U, { alpha: al, spacing: 0.22 });
+  line(W / 2 - 150 * U * al, y + 46 * U, W / 2 + 150 * U * al, y + 46 * U, "#ffd36b", 2 * U, al);
+  if (sub) text(sub, W / 2, y + 84 * U - rise, 24 * U, { alpha: al * 0.85, spacing: 0.5, font: SANS, fill: "#cfe0ff" });
+}
+function goldFill(y, size) {
+  const g = ctx.createLinearGradient(0, y - size / 2, 0, y + size / 2);
+  [[0, "#fffbe6"], [0.35, "#ffe08a"], [0.55, "#c4861a"], [0.75, "#ffd56a"], [1, "#8a560c"]].forEach(([p, c]) => g.addColorStop(p, c));
+  return g;
+}
+
+/* ---------- pre-built detailed layers ---------- */
+function gearSprite(R, teeth, c1, c2) {
+  const c = make(R * 2.4, R * 2.4), g = c.getContext("2d");
+  g.translate(c.width / 2, c.height / 2);
+  const fill = g.createLinearGradient(-R, -R, R, R);
+  fill.addColorStop(0, c1); fill.addColorStop(0.5, c2); fill.addColorStop(1, c1);
+  g.fillStyle = fill; g.beginPath();
+  for (let i = 0; i < teeth * 4; i++) {
+    const a = (i / (teeth * 4)) * TAU, r = i % 4 < 2 ? R * 1.1 : R * 0.96;
+    g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  g.closePath(); g.fill();
+  g.strokeStyle = "#ffe7b055"; g.lineWidth = 2 * U; g.stroke();
+  g.globalCompositeOperation = "destination-out";
+  for (let k = 0; k < 6; k++) {
+    g.beginPath();
+    g.arc(0, 0, R * 0.74, (k / 6) * TAU + 0.12, ((k + 1) / 6) * TAU - 0.12);
+    g.arc(0, 0, R * 0.3, ((k + 1) / 6) * TAU - 0.3, (k / 6) * TAU + 0.3, true);
+    g.closePath(); g.fill();
+  }
+  g.beginPath(); g.arc(0, 0, R * 0.09, 0, TAU); g.fill();
+  g.globalCompositeOperation = "source-over";
+  for (const rr of [0.86, 0.22]) { g.beginPath(); g.arc(0, 0, R * rr, 0, TAU); g.stroke(); }
+  for (let k = 0; k < 12; k++) { g.fillStyle = "#ffe7b088"; g.beginPath(); g.arc(Math.cos(k / 12 * TAU) * R * 0.86, Math.sin(k / 12 * TAU) * R * 0.86, 4 * U, 0, TAU); g.fill(); }
+  return c;
+}
+function clockFace(R) {
+  const c = make(R * 2.3, R * 2.3), g = c.getContext("2d");
+  g.translate(c.width / 2, c.height / 2);
+  const face = g.createRadialGradient(0, 0, 0, 0, 0, R);
+  face.addColorStop(0, "#fff6dd"); face.addColorStop(0.75, "#e9d3a0"); face.addColorStop(1, "#a88448");
+  g.fillStyle = face; g.beginPath(); g.arc(0, 0, R, 0, TAU); g.fill();
+  for (const [r, w, col] of [[1.07, 0.11, "#8a5f22"], [1.12, 0.02, "#ffe3a0"], [1.01, 0.018, "#ffe3a0"], [0.9, 0.006, "#4a2f10"], [0.66, 0.004, "#4a2f10"], [0.3, 0.004, "#4a2f1066"]]) {
+    g.strokeStyle = col; g.lineWidth = R * w; g.beginPath(); g.arc(0, 0, R * r, 0, TAU); g.stroke();
+  }
+  for (let i = 0; i < 60; i++) {
+    g.save(); g.rotate((i / 60) * TAU); g.fillStyle = "#3b240a";
+    g.fillRect(-R * (i % 5 ? 0.003 : 0.008), -R * 0.9, R * (i % 5 ? 0.006 : 0.016), R * (i % 5 ? 0.035 : 0.07)); g.restore();
+  }
+  g.fillStyle = "#33200a"; g.textAlign = "center"; g.textBaseline = "middle"; g.font = `700 ${R * 0.13}px ${SERIF}`;
+  ["XII", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"].forEach((n, i) => {
+    const a = (i / 12) * TAU - Math.PI / 2; g.fillText(n, Math.cos(a) * R * 0.755, Math.sin(a) * R * 0.755);
+  });
+  for (let i = 0; i < 48; i++) { g.save(); g.rotate((i / 48) * TAU); g.fillStyle = "#7a531c55"; g.beginPath(); g.ellipse(0, -R * 0.48, R * 0.012, R * 0.09, 0, 0, TAU); g.fill(); g.restore(); }
+  return c;
+}
+/* One skyline strip with windows, roof shapes and antenna beacons. */
+function cityStrip(R, width, height, top, color, lit) {
+  const c = make(width, height), g = c.getContext("2d");
+  for (let x = 0; x < width;) {
+    const w = (50 + R() * 110) * U, h = height * (top * 0.35 + R() * top * 0.65), y = height - h, type = Math.floor(R() * 4);
+    g.fillStyle = color; g.fillRect(x, y, w, h);
+    if (type === 1) { g.beginPath(); g.moveTo(x, y); g.lineTo(x + w / 2, y - 40 * U); g.lineTo(x + w, y); g.fill(); }
+    if (type === 2) { g.fillRect(x + w * 0.2, y - 26 * U, w * 0.6, 26 * U); g.fillRect(x + w * 0.47, y - 80 * U, 4 * U, 60 * U); g.fillStyle = "#ff5468"; g.fillRect(x + w * 0.47 - U, y - 84 * U, 6 * U, 6 * U); }
+    if (type === 3) { g.beginPath(); g.ellipse(x + w / 2, y, w / 2, 22 * U, 0, Math.PI, TAU); g.fill(); }
+    g.fillStyle = "#ffffff14"; g.fillRect(x, y, 2 * U, h);
+    for (let wy = y + 12 * U; wy < height - 8 * U; wy += 15 * U)
+      for (let wx = x + 8 * U; wx < x + w - 10 * U; wx += 13 * U)
+        if (R() < lit) { g.fillStyle = ["#ffd27a", "#ffe9b8", "#9fd4ff", "#ffb35c"][Math.floor(R() * 4)]; g.globalAlpha = 0.35 + R() * 0.6; g.fillRect(wx, wy, 5 * U, 7 * U); g.globalAlpha = 1; }
+    x += w + (2 + R() * 6) * U;
+  }
+  return c;
+}
+/* Sample the pixels of a word so particles can assemble it. */
+function textPoints(str, n, R) {
+  const c = make(900, 360), g = c.getContext("2d", { willReadFrequently: true });
+  g.fillStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "middle"; g.font = `900 300px ${SANS}`;
+  g.fillText(str, 450, 185, 860);
+  const d = g.getImageData(0, 0, 900, 360).data, pts = [];
+  for (let y = 0; y < 360; y += 4) for (let x = 0; x < 900; x += 4) if (d[(y * 900 + x) * 4 + 3] > 128) pts.push([x - 450, y - 185]);
+  for (let i = pts.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)); [pts[i], pts[j]] = [pts[j], pts[i]]; }
+  return list(n, (i) => pts[i % pts.length] || [0, 0]);
+}
+
+function setup(width, height, seed) {
+  W = main.width = width; H = main.height = height; U = Math.min(W, H) / 1080; GL = {};
+  buf = make(W, H); bctx = buf.getContext("2d");
+  const R = rng(seed * 6151 + 3);
+  S = {};
+  S.stars = list(1100, () => ({ x: R() * W, y: R() * H, r: (0.4 + R() * R() * 2) * U, p: R() * TAU, k: 8 + Math.floor(R() * 30), z: 0.2 + R() * 0.8 }));
+  S.nebula = list(70, (i) => ({ x: R() * W, y: H * 0.1 + R() * H * 0.7, r: (90 + R() * 260) * U, c: ["#3b5bff", "#8a3bff", "#ff3b8d", "#1fc6c6"][i % 4], a: 0.03 + R() * 0.06 }));
+  S.lights = list(2600, (i) => {
+    const cluster = i % 90, r2 = rng(seed + cluster * 31);
+    return { lat: (r2() - 0.5) * 2.4 + (R() - 0.5) * 0.22, lon: r2() * TAU + (R() - 0.5) * 0.28, s: (0.8 + R() * 2.4) * U };
+  });
+  S.gears = [[0.06, 0.18, 250, 26, 1], [0.93, 0.22, 310, 32, -1], [0.14, 0.86, 340, 36, -1], [0.86, 0.9, 260, 28, 1], [0.3, 0.04, 150, 18, -1], [0.72, 0.02, 180, 20, 1], [0.34, 0.95, 130, 16, 1], [0.66, 0.97, 150, 18, -1]]
+    .map(([x, y, r, teeth, dir]) => ({ x: x * W, y: y * H, dir: dir * 26 / teeth, img: gearSprite(r * U, teeth, "#4d3214", "#b9833a") }));
+  S.clock = clockFace(370 * U);
+  S.dust = list(420, () => ({ x: R() * W, y: R(), s: (1 + R() * 3.5) * U, k: 1 + Math.floor(R() * 5), p: R() * TAU }));
+  S.city = [cityStrip(R, W * 1.3, H * 0.5, 0.95, "#18204d", 0.16), cityStrip(R, W * 1.4, H * 0.42, 0.9, "#0d1233", 0.2), cityStrip(R, W * 1.5, H * 0.3, 0.85, "#05081a", 0.13)];
+  S.cars = list(90, (i) => ({ p: R(), lane: i % 2, row: R(), k: 1 + Math.floor(R() * 3), len: (60 + R() * 180) * U }));
+  S.clouds = list(90, () => ({ x: R(), y: H * (0.08 + R() * 0.3), r: (50 + R() * 150) * U, k: 1 + Math.floor(R() * 2) }));
+  S.lanterns = list(150, (i) => { const z = i < 12 ? 0.75 + R() * 0.25 : 0.12 + R() * 0.5; return { x: R() * W, p: R(), z, ph: R() * TAU }; }).sort((a, b) => a.z - b.z);
+  const lantern = make(120 * U, 170 * U), g = lantern.getContext("2d"), u = U;
+  const body = g.createLinearGradient(0, 20 * u, 0, 150 * u);
+  body.addColorStop(0, "#c2410c"); body.addColorStop(0.5, "#ff9a2e"); body.addColorStop(1, "#fff0a8");
+  g.fillStyle = body; g.beginPath(); g.moveTo(30 * u, 30 * u); g.bezierCurveTo(30 * u, 4 * u, 90 * u, 4 * u, 90 * u, 30 * u);
+  g.bezierCurveTo(112 * u, 70 * u, 92 * u, 120 * u, 82 * u, 148 * u); g.lineTo(38 * u, 148 * u); g.bezierCurveTo(28 * u, 120 * u, 8 * u, 70 * u, 30 * u, 30 * u); g.fill();
+  g.strokeStyle = "#7c2d1288"; g.lineWidth = 2 * u;
+  for (const dx of [-22, 0, 22]) { g.beginPath(); g.moveTo(60 * u + dx * u * 0.6, 12 * u); g.quadraticCurveTo(60 * u + dx * u * 1.9, 80 * u, 60 * u + dx * u * 0.8, 148 * u); g.stroke(); }
+  g.fillStyle = "#4a1d06"; g.fillRect(38 * u, 148 * u, 44 * u, 8 * u);
+  S.lantern = lantern;
+  S.ridges = [0, 1, 2].map((k) => { let y = 0; return list(81, (i) => { y += (R() - 0.5) * 0.04; y *= 0.9; return 0.66 - (2 - k) * 0.055 + y + Math.sin(i * 0.19 + k * 2) * 0.025; }); });
+  S.crowd = list(130, (i) => ({ x: (i / 130) * W * 1.04 - W * 0.02 + (R() - 0.5) * 20 * U, h: (55 + R() * 85) * U, r: (15 + R() * 8) * U, phone: R() < 0.22, ph: R() * TAU }));
+  const N = 2400;
+  S.digits = ["10", "9", "8", "7", "6", "5", "4", "3", "2", "1"].map((s) => textPoints(s, N, R));
+  S.year = textPoints("2027", N, R);
+  S.parts = list(N, () => ({ a: R() * TAU, d: 0.3 + R() * 0.7, s: (2.2 + R() * 3) * U, ph: R() * TAU }));
+  S.tunnel = list(520, () => ({ a: R() * TAU, z: R(), r: 0.5 + R() }));
+  const types = ["peony", "ring", "willow", "double", "crackle", "heart", "star", "palm"];
+  S.shells = list(34, (i) => {
+    const type = types[i % types.length], n = type === "willow" ? 110 : type === "palm" ? 34 : 150;
+    const parts = list(n, (j) => {
+      const a = (j / n) * TAU; let vx = Math.cos(a), vy = Math.sin(a), sp = 0.55 + R() * 0.45;
+      if (type === "ring") sp = 1;
+      if (type === "double") sp = j % 2 ? 1 : 0.52;
+      if (type === "heart") { vx = Math.pow(Math.sin(a), 3); vy = -(13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)) / 16; sp = 1; }
+      if (type === "star") sp = 0.45 + 0.55 * Math.abs(Math.cos(a * 2.5));
+      return { vx: vx * sp, vy: vy * sp, ph: R() * TAU, life: 0.75 + R() * 0.25, alt: type === "double" && !(j % 2) };
+    });
+    const x = (i % 2 ? 0.58 + R() * 0.38 : 0.04 + R() * 0.38) * W;
+    return { type, parts, x, y: (0.1 + R() * 0.38) * H, at: 0.4 + i * 0.29, c: COL[(i * 3) % 6], c2: COL[(i * 3 + 2) % 6], size: (260 + R() * 190) * U };
+  });
+  S.confetti = list(380, () => ({ x: R() * W, y: R(), v: (150 + R() * 190) * U, s: (7 + R() * 15) * U, spin: 2 + R() * 6, ph: R() * TAU, c: COL[Math.floor(R() * 7)] }));
+}
+
+function starfield(lt, a = 1, drift = 6) {
+  ctx.fillStyle = "#e6eeff";
+  for (const s of S.stars) {
+    ctx.globalAlpha = a * (0.3 + 0.7 * (0.5 + 0.5 * Math.sin(lt * s.k / 10 + s.p))) * s.z;
+    ctx.fillRect(mod(s.x - lt * drift * s.z * U, W), s.y, s.r, s.r);
+  }
+  ctx.globalAlpha = 1;
+}
+function shootingStar(lt, at, x, y) {
+  const q = (lt - at) / 1.1;
+  if (q <= 0 || q >= 1) return;
+  add();
+  for (let i = 0; i < 26; i++) glow("#bfe4ff", x + (q * 700 - i * 11) * U, y + (q * 260 - i * 4.1) * U, (12 - i * 0.4) * U, Math.sin(q * Math.PI) * (1 - i / 26));
+  normal();
+}
+
+/* ---------- SCENE 1: the world from orbit ---------- */
+function sceneOrbit(lt) {
+  sky(["#000005", "#030625", "#0a0f3a"]);
+  add(); for (const n of S.nebula) glow(n.c, n.x + Math.sin(lt * 0.12 + n.y) * 40 * U, n.y, n.r, n.a); normal();
+  starfield(lt);
+  shootingStar(lt, 1.4, W * 0.12, H * 0.14); shootingStar(lt, 5.8, W * 0.55, H * 0.08);
+  const R = W * 0.6, cx = W / 2, cy = H * 0.76 + R - smooth(0, 9, lt) * 50 * U;
+  add(); for (const [r, a] of [[1.07, 0.06], [1.035, 0.12], [1.012, 0.3]]) disc(cx, cy, R * r, `rgba(70,160,255,${a})`); normal();
+  const g = ctx.createRadialGradient(cx, cy - R, 0, cx, cy, R);
+  g.addColorStop(0, "#123a78"); g.addColorStop(0.45, "#081a42"); g.addColorStop(1, "#01040f");
+  disc(cx, cy, R, g);
+  add();
+  for (const l of S.lights) {
+    const lon = l.lon + lt * 0.035, cl = Math.cos(l.lat);
+    const x3 = cl * Math.sin(lon), y3 = Math.sin(l.lat), z3 = cl * Math.cos(lon);
+    const x = cx + x3 * R, y = cy - (z3 * 0.93 + y3 * 0.36) * R, facing = y3 * -0.93 + z3 * 0.36;
+    if (y > H + 10 || facing < -0.25 || z3 < 0) continue;
+    ctx.fillStyle = "#ffcb6b"; ctx.globalAlpha = clamp(facing + 0.6) * 0.9; ctx.fillRect(x, y, l.s, l.s);
+    if (l.s > 2.6 * U) glow("#ff9d2e", x, y, l.s * 4, 0.35);
+  }
+  ctx.globalAlpha = 1;
+  // Orbiting satellites with light trails.
+  for (let k = 0; k < 3; k++) for (let i = 0; i < 46; i++) {
+    const a = lt * (0.22 + k * 0.07) + k * 2.1 - i * 0.012;
+    const x = cx + Math.cos(a) * W * (0.46 + k * 0.05), y = H * (0.6 + k * 0.05) + Math.sin(a) * H * 0.2 - Math.cos(a) * H * 0.04;
+    if (Math.sin(a) < 0 && y > H * 0.77) continue;
+    glow(COL[k + 1], x, y, (10 - i * 0.19) * U, (1 - i / 46) * 0.8);
+  }
+  normal();
+  const t1 = smooth(1, 2.2, lt) * (1 - smooth(4.2, 4.9, lt));
+  text("AS ONE YEAR FADES", W / 2, H * 0.36, 84 * U, { alpha: t1, spacing: 0.18 });
+  text("365 DAYS  •  8,760 HOURS  •  COUNTLESS MEMORIES", W / 2, H * 0.45, 26 * U, { alpha: t1, spacing: 0.3, font: SANS, fill: "#a9c8ff" });
+  const t2 = smooth(5, 6.2, lt) * (1 - smooth(8.2, 8.9, lt));
+  text("THE WHOLE WORLD WAITS", W / 2, H * 0.36, 80 * U, { alpha: t2, spacing: 0.16, fill: goldFill(H * 0.36, 80 * U) });
+  text("for one magical moment", W / 2, H * 0.45, 40 * U, { alpha: t2, spacing: 0.08 });
+}
+
+/* ---------- SCENE 2: the great clockwork ---------- */
+function hand(a, len, w, color) {
+  ctx.save(); ctx.rotate(a); ctx.fillStyle = color; ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = 14 * U; ctx.shadowOffsetY = 8 * U;
+  ctx.beginPath(); ctx.moveTo(-w, len * 0.18); ctx.lineTo(-w * 0.45, -len * 0.75); ctx.lineTo(-w * 1.6, -len * 0.8); ctx.lineTo(0, -len);
+  ctx.lineTo(w * 1.6, -len * 0.8); ctx.lineTo(w * 0.45, -len * 0.75); ctx.lineTo(w, len * 0.18); ctx.closePath(); ctx.fill(); ctx.restore();
+}
+function sceneClock(lt) {
+  sky(["#120802", "#2a1606", "#0d0602"]);
+  add(); glow("#ff9d2e", W / 2, H / 2, W * 0.55, 0.3); normal();
+  for (const g of S.gears) {
+    ctx.save(); ctx.translate(g.x, g.y); ctx.rotate(lt * 0.35 * g.dir);
+    ctx.drawImage(g.img, -g.img.width / 2, -g.img.height / 2); ctx.restore();
+  }
+  const z = 0.86 + 0.14 * inOut(lt / 6) + 0.16 * inOut((lt - 7) / 3);
+  ctx.save(); ctx.translate(W / 2, H * 0.47); ctx.scale(z, z);
+  // Pendulum behind the face.
+  ctx.save(); ctx.rotate(Math.sin(lt * Math.PI) * 0.22);
+  line(0, 0, 0, 500 * U, "#c99a48", 10 * U); disc(0, 510 * U, 66 * U, goldFill(510 * U, 132 * U)); ctx.restore();
+  ctx.drawImage(S.clock, -S.clock.width / 2, -S.clock.height / 2);
+  const minute = lerp(20, 59, inOut(lt / 8.5)), tick = Math.floor(lt), sec = tick + outCubic((lt - tick) / 0.2);
+  hand((11 + minute / 60) / 12 * TAU, 215 * U, 15 * U, "#2b1903");
+  hand(minute / 60 * TAU, 315 * U, 10 * U, "#3d2606");
+  hand(sec / 60 * TAU * 4, 335 * U, 3.5 * U, "#b3261e");
+  disc(0, 0, 24 * U, "#8a5f22"); disc(0, 0, 9 * U, "#ffe3a0");
+  add();
+  for (let i = 0; i < 90; i++) glow("#ffe7a8", Math.cos(lt * 1.3 - i * 0.02) * 432 * U, Math.sin(lt * 1.3 - i * 0.02) * 432 * U, (20 - i * 0.18) * U, (1 - i / 90) * 0.7);
+  normal(); ctx.restore();
+  add();
+  for (const d of S.dust) glow("#ffc45c", d.x + Math.sin(lt * d.k * 0.4 + d.p) * 40 * U, mod(d.y * H - lt * 14 * d.k * U, H), d.s * 3.2, 0.5 + 0.4 * Math.sin(lt * d.k + d.p));
+  normal();
+  caption("EVERY SECOND HAS A STORY", "THE CLOCK IS MOVING TOWARD MIDNIGHT", lt, 1.2, 9.4, H * 0.84);
+}
+
+/* ---------- SCENE 3: the city holds its breath ---------- */
+function moon(x, y, r) {
+  add(); glow("#cfe0ff", x, y, r * 5, 0.35); normal();
+  disc(x, y, r, "#f4f1e4");
+  for (const [dx, dy, s] of [[-0.3, -0.2, 0.22], [0.25, 0.1, 0.3], [-0.1, 0.45, 0.14], [0.35, -0.4, 0.11]]) disc(x + dx * r, y + dy * r, s * r, "#d8d2bf88");
+}
+function searchlights(lt, base, a) {
+  add();
+  for (let i = 0; i < 6; i++) {
+    const x = W * (0.08 + i * 0.17), ang = -Math.PI / 2 + Math.sin(lt * (0.5 + i * 0.09) + i * 2) * 0.55;
+    const g = ctx.createLinearGradient(x, base, x + Math.cos(ang) * H, base + Math.sin(ang) * H);
+    g.addColorStop(0, `rgba(160,200,255,${0.22 * a})`); g.addColorStop(1, "rgba(160,200,255,0)");
+    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(x, base);
+    ctx.lineTo(x + Math.cos(ang - 0.06) * H, base + Math.sin(ang - 0.06) * H);
+    ctx.lineTo(x + Math.cos(ang + 0.06) * H, base + Math.sin(ang + 0.06) * H); ctx.fill();
+  }
+  normal();
+}
+function cityLayers(pan, base) {
+  S.city.forEach((c, i) => ctx.drawImage(c, -(c.width - W) * clamp(0.2 + pan * (0.3 + i * 0.25)), base - c.height + i * 26 * U));
+}
+function crowd(lt, excite) {
+  for (const p of S.crowd) {
+    const bob = Math.abs(Math.sin(lt * 3.4 + p.ph)) * 16 * U * excite, y = H - p.h + 30 * U - bob;
+    ctx.fillStyle = "#02030a"; disc(p.x, y, p.r, "#02030a");
+    ctx.beginPath(); ctx.ellipse(p.x, y + p.r * 3.1, p.r * 1.75, p.r * 2.5, 0, 0, TAU); ctx.fill();
+    ctx.fillRect(p.x - p.r * 1.75, y + p.r * 3, p.r * 3.5, H);
+    if (p.phone) {
+      line(p.x + p.r, y + p.r * 2, p.x + p.r * 2.2, y - p.r * 1.8, "#02030a", p.r * 0.6);
+      add(); glow("#9fd4ff", p.x + p.r * 2.3, y - p.r * 2.2, 26 * U, 0.7); normal();
+      ctx.fillStyle = "#dff1ff"; ctx.fillRect(p.x + p.r * 2, y - p.r * 2.8, p.r * 0.65, p.r * 1.1);
+    }
+  }
+}
+function sceneCity(lt) {
+  const base = H * 0.8;
+  sky(["#030620", "#141a55", "#53307a", "#c25b73"], base);
+  starfield(lt, 0.8, 2);
+  moon(W * 0.8 - lt * 8 * U, H * 0.18, 70 * U);
+  add(); for (const c of S.clouds) glow("#8e6bd1", mod(c.x * W + lt * 14 * c.k * U, W + 2 * c.r) - c.r, c.y, c.r, 0.07); normal();
+  searchlights(lt, base, 1);
+  const zoom = 1.18 - 0.18 * inOut(lt / 9);
+  ctx.save(); ctx.translate(W / 2, base); ctx.scale(zoom, zoom); ctx.translate(-W / 2, -base);
+  cityLayers(lt / 11, base); ctx.restore();
+  // Highway with head and tail lights.
+  const road = ctx.createLinearGradient(0, base, 0, H);
+  road.addColorStop(0, "#0b0d24"); road.addColorStop(1, "#03040d");
+  ctx.fillStyle = road; ctx.fillRect(0, base + 40 * U, W, H);
+  line(0, base + 40 * U, W, base + 40 * U, "#ffb35c", 3 * U, 0.7);
+  for (let x = mod(-lt * 160 * U, 90 * U); x < W; x += 90 * U) line(x, base + 96 * U, x + 40 * U, base + 96 * U, "#ffffff", 4 * U, 0.2);
+  add();
+  for (const c of S.cars) {
+    const dir = c.lane ? -1 : 1, x = mod(c.p * (W + 400 * U) + dir * lt * 230 * c.k * U, W + 400 * U) - 200 * U;
+    const y = base + (c.lane ? 112 : 56) * U + c.row * 26 * U, col = c.lane ? "#ff4d5e" : "#fff0c2";
+    for (let i = 0; i < 10; i++) glow(col, x - dir * i * c.len / 10, y, (9 - i * 0.6) * U, 0.8 - i * 0.07);
+    glow(col, x, y, 22 * U, 0.6);
+  }
+  normal();
+  crowd(lt, 0.3);
+  caption("THE CITY HOLDS ITS BREATH", "ONE LAST NIGHT OF THE YEAR", lt, 1, 8.8, H * 0.2);
+}
+
+/* ---------- SCENE 4: a thousand wishes over the lake ---------- */
+function sceneLake(lt) {
+  const shore = H * 0.72;
+  sky(["#02041a", "#0b1a4a", "#2c3f7a", "#e0806a"], shore);
+  starfield(lt, 0.9, 1.5);
+  shootingStar(lt, 2.2, W * 0.3, H * 0.1);
+  moon(W * 0.16, H * 0.17, 56 * U);
+  ["#3b3f78", "#232a5c", "#10163a"].forEach((col, k) => {
+    ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(0, shore);
+    S.ridges[k].forEach((y, i) => ctx.lineTo((i / 80) * W * 1.06 - lt * (k + 1) * 3 * U, y * H + lt * (2 - k) * U));
+    ctx.lineTo(W, shore); ctx.fill();
+  });
+  const water = ctx.createLinearGradient(0, shore, 0, H);
+  water.addColorStop(0, "#1b2554"); water.addColorStop(1, "#030512");
+  ctx.fillStyle = water; ctx.fillRect(0, shore, W, H - shore);
+  for (const l of S.lanterns) {
+    const y = H * 1.05 - mod(l.p * H * 1.2 + lt * (28 + 80 * l.z) * U + 40 * U * l.z, H * 1.2);
+    const x = l.x + Math.sin(lt * 0.7 + l.ph) * 34 * U * l.z, w = S.lantern.width * l.z, h = S.lantern.height * l.z;
+    const fl = 0.85 + 0.15 * Math.sin(lt * 9 + l.ph);
+    add(); glow("#ff8a1f", x, y, h * 1.1, 0.33 * fl); normal();
+    if (y < shore) {
+      ctx.drawImage(S.lantern, x - w / 2, y - h / 2, w, h);
+      // Broken reflection on the water.
+      const ry = shore + (shore - y) * 0.36;
+      for (let i = 0; i < 5; i++) line(x - w * 0.3 + Math.sin(lt * 3 + i + l.ph) * 9 * U, ry + i * 7 * U, x + w * 0.3 + Math.sin(lt * 3 + i + l.ph) * 9 * U, ry + i * 7 * U, "#ffa23a", 3 * U * l.z, 0.45 - i * 0.07);
+    }
+  }
+  for (let y = shore; y < H; y += 17 * U) line(mod(y * 37 + lt * 40 * U, W), y, mod(y * 37 + lt * 40 * U, W) + 160 * U, y, "#9fb8ff", 1.5 * U, 0.12);
+  // Friends on a wooden pier.
+  ctx.fillStyle = "#03040b"; ctx.fillRect(W * 0.6, H * 0.9, W * 0.4, 20 * U);
+  for (let i = 0; i < 6; i++) ctx.fillRect(W * 0.62 + i * W * 0.07, H * 0.9, 14 * U, H * 0.1);
+  [[0.7, 1.15], [0.737, 1], [0.79, 0.72], [0.822, 1.08]].forEach(([fx, s], i) => {
+    const x = W * fx, y = H * 0.9 - 130 * s * U;
+    disc(x, y, 22 * s * U, "#03040b"); ctx.beginPath(); ctx.ellipse(x, y + 66 * s * U, 30 * s * U, 48 * s * U, 0, 0, TAU); ctx.fill();
+    ctx.fillRect(x - 20 * s * U, y + 90 * s * U, 14 * s * U, 40 * s * U); ctx.fillRect(x + 6 * s * U, y + 90 * s * U, 14 * s * U, 40 * s * U);
+    if (i === 1) line(x, y + 40 * U, x - 60 * U, y - 20 * U - Math.sin(lt * 2) * 8 * U, "#03040b", 11 * U);
+  });
+  caption("MAKE A WISH", "LET IT RISE WITH THE LIGHT", lt, 1, 5.2, H * 0.24);
+  caption("LET GO OF YESTERDAY", "AND WELCOME WHAT COMES NEXT", lt, 5.4, 9.8, H * 0.24);
+}
+
+/* ---------- SCENE 5: particle countdown ---------- */
+function sceneCount(lt) {
+  const i = clamp(Math.floor(lt), 0, 9), q = clamp(lt - i), col = COL[[1, 3, 4, 2, 1, 4, 2, 5, 5, 0][i]];
+  sky(["#02020c", "#0a0824", "#02020c"]);
+  const cx = W / 2, cy = H / 2;
+  add();
+  glow(col, cx, cy, W * 0.42, 0.18 + 0.14 * Math.exp(-q * 4));
+  const travel = lt * 0.28 + lt * lt * 0.028;
+  for (const s of S.tunnel) {
+    const z = mod(s.z - travel, 1) * 0.95 + 0.05, z2 = Math.min(1, z + 0.04 + lt * 0.006), r = s.r * W * 0.09;
+    line(cx + Math.cos(s.a) * r / z2, cy + Math.sin(s.a) * r / z2, cx + Math.cos(s.a) * r / z, cy + Math.sin(s.a) * r / z, col, (1.4 - z) * 2.6 * U, (1 - z) * 0.9);
+  }
+  for (let k = 0; k < 9; k++) {
+    const z = mod(k / 9 - travel * 0.8, 1) * 0.92 + 0.08, sides = 3 + (i % 6), rot = lt * 0.3 * (i % 2 ? 1 : -1) + k * 0.2;
+    ctx.globalAlpha = (1 - z) * 0.55; ctx.strokeStyle = col; ctx.lineWidth = 3 * U / z * 0.6; ctx.beginPath();
+    for (let j = 0; j <= sides; j++) { const a = rot + (j / sides) * TAU; ctx.lineTo(cx + Math.cos(a) * 190 * U / z, cy + Math.sin(a) * 190 * U / z); }
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  // Particles burst from the old number and assemble the new one.
+  const from = S.digits[Math.max(0, i - 1)], to = S.digits[i];
+  const scale = (1.75 + 0.14 * q) * U, m = inOut(q / 0.5), scatter = Math.sin(Math.PI * clamp(q / 0.5));
+  S.parts.forEach((p, n) => {
+    const sx = i ? from[n][0] * scale : Math.cos(p.a) * W * 0.6, sy = i ? from[n][1] * scale : Math.sin(p.a) * W * 0.6;
+    const boom = scatter * p.d * 300 * U, a = p.a + scatter * 2;
+    const x = cx + lerp(sx, to[n][0] * scale, m) + Math.cos(a) * boom + Math.sin(lt * 7 + p.ph) * 2 * U;
+    const y = cy + lerp(sy, to[n][1] * scale, m) + Math.sin(a) * boom + Math.cos(lt * 6 + p.ph) * 2 * U;
+    glow(col, x, y, p.s * 3.4, 0.55);
+    ctx.fillStyle = "#fff"; ctx.globalAlpha = 0.9; ctx.fillRect(x - p.s / 2, y - p.s / 2, p.s, p.s); ctx.globalAlpha = 1;
+  });
+  ctx.strokeStyle = col; ctx.lineCap = "round";
+  ctx.lineWidth = 9 * U; ctx.beginPath(); ctx.arc(cx, cy, 470 * U, -Math.PI / 2, -Math.PI / 2 + TAU * (1 - q)); ctx.stroke();
+  ctx.globalAlpha = (1 - q) * 0.6; ctx.lineWidth = 16 * (1 - q) * U; ctx.beginPath(); ctx.arc(cx, cy, (470 + 500 * outCubic(q)) * U, 0, TAU); ctx.stroke();
+  normal();
+  const words = ["HOPE", "COURAGE", "HEALTH", "FAMILY", "FRIENDSHIP", "SUCCESS", "PEACE", "JOY", "LOVE", "HERE IT COMES"];
+  text(words[i], cx, H * 0.89, 44 * U, { alpha: smooth(0.15, 0.4, q) * (1 - smooth(0.85, 1, q)), spacing: 0.6, font: SANS, weight: 600 });
+  text(i === 9 ? "" : "FINAL COUNTDOWN", cx, H * 0.09, 24 * U, { alpha: 0.75, spacing: 0.8, font: SANS, fill: "#cfe0ff" });
+}
+
+/* ---------- SCENE 6: celebration ---------- */
+function firework(s, age) {
+  if (age < -0.8 || age > 3.4) return;
+  if (age < 0) {
+    for (let i = 0; i < 18; i++) {
+      const q = 1 + age / 0.8 - i * 0.022;
+      if (q < 0) break;
+      glow(s.c, s.x + Math.sin(q * 22) * 4 * U, H * 0.82 + (s.y - H * 0.82) * outCubic(q), (13 - i * 0.6) * U, 1 - i / 18);
+    }
+    return;
+  }
+  glow(s.c, s.x, s.y, s.size * 1.2, 0.3 * Math.exp(-age * 3.2) * smooth(0, 0.08, age));
+  const willow = s.type === "willow", palm = s.type === "palm", dur = willow ? 3.3 : 2.5;
+  const pos = (p, a) => { const e = 1 - Math.exp(-(willow ? 1.7 : 2.4) * a); return [s.x + p.vx * s.size * e, s.y + p.vy * s.size * e + (willow ? 75 : 30) * U * a * a]; };
+  for (const p of s.parts) {
+    const q = age / (dur * p.life);
+    if (q >= 1) continue;
+    let fade = Math.pow(1 - q, 1.1) * smooth(0, 0.05, age);
+    const color = willow ? "#ffc45c" : p.alt ? s.c2 : s.c;
+    const [x, y] = pos(p, age), [ox, oy] = pos(p, Math.max(0, age - (willow ? 0.55 : palm ? 0.35 : 0.13)));
+    line(ox, oy, x + 0.01, y, color, (palm ? 6 : willow ? 1.8 : 2.8) * U, fade * 0.8);
+    if (q > 0.55) fade *= 0.65 + 0.35 * Math.sin(age * 18 + p.ph);
+    glow(color, x, y, (palm ? 16 : 10) * U, fade);
+    if (s.type === "crackle" && q > 0.45 && Math.sin(age * 25 + p.ph) > 0.75) glow("#ffffff", x + Math.cos(p.ph) * 14 * U, y + Math.sin(p.ph) * 14 * U, 9 * U, 1 - q);
+  }
+}
+function sceneParty(lt) {
+  const base = H * 0.82;
+  sky(["#030519", "#161042", "#3a1550"], base);
+  starfield(lt, 0.7, 1);
+  searchlights(lt * 1.6, base, smooth(0.5, 2, lt));
+  add(); for (const s of S.shells) firework(s, lt - s.at); normal();
+  cityLayers(0.25 + lt / 30, base);
+  // Mirror of the sky on the river.
+  ctx.fillStyle = "#04061a"; ctx.fillRect(0, base + 52 * U, W, H);
+  const step = Math.max(2, Math.round(5 * U));
+  for (let y = 0; y < H - base - 52 * U; y += step) {
+    ctx.globalAlpha = 0.6 * (1 - y / (H - base));
+    ctx.drawImage(ctx.canvas, 0, Math.max(0, base + 50 * U - y * 3), W, step, Math.sin(y / (8 * U) - lt * 5) * (4 + y * 0.09), base + 52 * U + y, W, step);
+  }
+  ctx.globalAlpha = 1;
+  crowd(lt, 1);
+  // 2027 assembles from a burst of golden particles, then turns solid.
+  const cx = W / 2, cy = H * 0.43, m = outCubic(lt / 1.5), scale = 1.5 * U, solid = smooth(1.3, 2.2, lt);
+  add();
+  S.parts.forEach((p, n) => {
+    const out = (1 - m) * p.d * W * 0.7, x = cx + S.year[n][0] * scale * m + Math.cos(p.a) * out * Math.sin(Math.PI * clamp(lt / 1.5));
+    const y = cy + S.year[n][1] * scale * m + Math.sin(p.a) * out * Math.sin(Math.PI * clamp(lt / 1.5));
+    const tw = 0.5 + 0.5 * Math.sin(lt * 5 + p.ph);
+    glow("#ffc94a", x, y, p.s * 3.2, lerp(0.8, n % 9 ? 0 : tw * 0.9, solid));
+  });
+  glow("#fff1c4", cx, cy, 750 * U, 0.55 * Math.exp(-lt * 2.4) * smooth(0, 0.1, lt));
+  for (let i = 0; i < 3; i++) {
+    const q = (lt - i * 0.2) / 1.7;
+    if (q > 0 && q < 1) { ctx.globalAlpha = (1 - q) * 0.7; ctx.strokeStyle = COL[i]; ctx.lineWidth = 15 * (1 - q) * U; ctx.beginPath(); ctx.arc(cx, cy, outCubic(q) * W * 0.65, 0, TAU); ctx.stroke(); }
+  }
+  normal();
+  const pop = 1 + 0.015 * Math.sin(lt * 3);
+  text("HAPPY NEW YEAR", cx, H * 0.2, 112 * U * pop, { alpha: smooth(1.6, 2.6, lt), weight: 700, spacing: 0.1, fill: goldFill(H * 0.2, 112 * U), glowColor: "rgba(255,180,40,.8)" });
+  text("2027", cx, cy + 10 * U, 340 * U * pop, { alpha: solid, weight: 700, spacing: 0.04, fill: goldFill(cy, 340 * U), glowColor: "rgba(255,180,40,.8)" });
+  // A light sweep crosses the year.
+  const sw = mod(lt - 3, 3.2) / 1.4;
+  if (lt > 3 && sw < 1) {
+    const x = cx - 500 * U + sw * 1000 * U, g = ctx.createLinearGradient(x - 90 * U, 0, x + 90 * U, 60 * U);
+    g.addColorStop(0, "#ffffff00"); g.addColorStop(0.5, "#ffffffee"); g.addColorStop(1, "#ffffff00");
+    text("2027", cx, cy + 10 * U, 340 * U * pop, { weight: 700, spacing: 0.04, fill: g, glowColor: "transparent" });
+  }
+  const wishes = ["NEW DREAMS  •  NEW BEGINNINGS", "MORE LOVE  •  MORE LAUGHTER", "SHINE BRIGHTER THAN EVER"];
+  wishes.forEach((w, i) => { const a = 2.6 + i * 2.8; text(w, cx, H * 0.65, 38 * U, { alpha: smooth(a, a + 0.6, lt) * (1 - smooth(a + 2.2, a + 2.8, lt)), spacing: 0.34, fill: "#fff0c6" }); });
+  for (const c of S.confetti) {
+    const y = -c.y * H * 1.3 + c.v * lt * 1.35;
+    if (y < -40 * U || y > H + 40 * U) continue;
+    const flip = Math.cos(lt * c.spin + c.ph);
+    ctx.save(); ctx.translate(c.x + Math.sin(lt * 1.6 + c.ph) * 55 * U, y); ctx.rotate(lt * c.spin * 0.4 + c.ph); ctx.scale(1, flip || 0.001);
+    ctx.globalAlpha = 0.5 + 0.5 * Math.abs(flip); ctx.fillStyle = c.c; ctx.fillRect(-c.s / 2, -c.s / 4, c.s, c.s / 2); ctx.restore();
+  }
+}
+
+/* ---------- director: timing and cinematic transitions ---------- */
+const SCENES = [[0, sceneOrbit], [9, sceneClock], [19, sceneCity], [28, sceneLake], [38, sceneCount], [48, sceneParty]];
+const FADE = 1;
+
+function paint(target, fn, lt) {
+  ctx = target;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); normal(); ctx.shadowBlur = 0; ctx.letterSpacing = "0px";
+  fn(lt); normal();
+}
+function renderFrame(time) {
+  const t = mod(time, D);
+  let i = SCENES.length - 1;
+  while (SCENES[i][0] > t) i--;
+  paint(mctx, SCENES[i][1], t - SCENES[i][0]);
+  // Blend into the next scene; the last one blends back into the first for the loop.
+  const end = i + 1 < SCENES.length ? SCENES[i + 1][0] : D;
+  const fade = end === 48 ? 0.15 : FADE;
+  if (t > end - fade) {
+    const next = SCENES[(i + 1) % SCENES.length], q = smooth(end - fade, end, t);
+    paint(bctx, next[1], t - end);
+    const z = 1 + 0.08 * (1 - q);
+    mctx.globalAlpha = q; mctx.drawImage(buf, W * (1 - z) / 2, H * (1 - z) / 2, W * z, H * z); mctx.globalAlpha = 1;
+  }
+  ctx = mctx;
+  const v = ctx.createRadialGradient(W / 2, H / 2, H * 0.45, W / 2, H / 2, W * 0.62);
+  v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, "rgba(0,0,0,.55)");
+  ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
+}
+
+window.motion = { duration: D, setup, renderFrame };
+
+if (!location.protocol.startsWith("motion")) {
+  setup(1920, 1080, 1);
+  let first;
+  const loop = (ms) => { first ??= ms; renderFrame((ms - first) / 1000); requestAnimationFrame(loop); };
+  requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

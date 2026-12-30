@@ -1,0 +1,262 @@
+// Kriteria lulus PRD v6 (S-02 sampai S-05) pada antarmuka asli, dengan backend tiruan.
+// Butuh: Playwright + Chromium. Uji "pratinjau = hasil render" juga butuh binari (SM_BIN) dan FFmpeg.
+// Jalankan: node tes/ui.test.js
+const { chromium } = require('playwright');
+const http = require('http'), fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process');
+const root = path.join(__dirname, '..');
+const runtime = fs.readFileSync(path.join(root, 'src-tauri/src/runtime.js'));
+const boot = '<meta charset="utf-8"><style>html,body{margin:0;width:100%;height:100%;overflow:hidden}canvas{display:block}</style><script src="/runtime.js"></script>';
+let doc = '';
+const server = http.createServer((q, r) => {
+  const url = q.url.split('?')[0];
+  if (url === '/runtime.js') return r.end(runtime);
+  if (url === '/doc') { r.setHeader('content-type', 'text/html'); return r.end('<!doctype html>' + boot + doc); }
+  const file = path.join(root, 'ui', url === '/' ? 'index.html' : url);
+  if (!fs.existsSync(file)) { r.statusCode = 404; return r.end(); }
+  r.setHeader('content-type', { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' }[path.extname(file)] || 'application/octet-stream');
+  fs.createReadStream(file).pipe(r);
+});
+
+// Backend tiruan. Keadaan diatur dari tes lewat window.__state.
+function fake(origin) {
+  const S = window.__state = { calls: [], jobs: [], assets: [], reason: '', ffmpeg: true, confirm: true, verdict: null };
+  const handlers = {};
+  window.__emit = (name, payload) => (handlers[name] || []).forEach((f) => f({ payload }));
+  const answers = {
+    load: () => ({ checked: true, draft: null, outDir: '/tmp/hasil' }),
+    save: (a) => fetch('/__code', { method: 'POST', body: a.settings.code }).then(() => origin + '/doc'),
+    validate: (a) => S.reason || (a.settings.code.trim() ? '' : 'Editor masih kosong.'),
+    ffmpeg_ok: () => S.ffmpeg,
+    system_check: () => S.checks || [],
+    jobs: () => S.jobs, assets: () => S.assets, collections: () => [], presets: () => ({}), schedule_get: () => ({ startAt: 0, after: '' }),
+    monitor: () => ({ ramTotal: 16e9, ramUsed: 4e9, ramApp: 2e8, cpu: 5, gpu: -1, gpuEncode: -1, diskFree: 50e9 }),
+    estimate: (a) => ({ frames: Math.round(a.settings.duration * a.settings.fps), seconds: 30, low: 25, high: 40, bytes: 2e7, disk: 4e7, workers: 2, encoder: 'libx264', stages: 'per frame', gpuRenderer: 'uji', sequential: false, warnings: [] }),
+    checklist: () => [], quality: () => '', asset_url: () => '', verdict: () => S.verdict,
+    job_get: () => ({ code: '<canvas></canvas>\n<script>\nrusak\n</script>', name: 'job', preset: 'bebas', width: 1920, height: 1080, fps: 30, duration: 10, outDir: '/lama' }),
+    shorten_names: (a) => { S.assets.forEach((x) => { if (a.ids.includes(x.id)) x.name = 'pendek.mp4'; }); return a.ids.length; },
+    export_csv: (a) => { if (S.assets.some((x) => a.ids.includes(x.id) && x.name.length > 30)) throw 'x.mp4: nama file lebih dari 30 karakter'; return a.ids.length; },
+  };
+  window.__TAURI__ = {
+    core: { invoke: async (cmd, args) => { S.calls.push([cmd, args]); return answers[cmd] ? answers[cmd](args || {}) : null; } },
+    event: { listen: async (name, fn) => { (handlers[name] = handlers[name] || []).push(fn); } },
+    dialog: { open: async () => '/folder/baru', save: async () => '/tmp/m.csv', confirm: async () => S.confirm },
+  };
+}
+
+const results = [];
+async function test(name, fn) {
+  try { await fn(); results.push([true, name]); console.log('LULUS ', name); }
+  catch (e) { results.push([false, name]); console.log('GAGAL ', name, '\n       ', process.env.SM_VERBOSE ? e.message : e.message.split('\n')[0]); }
+}
+const ok = (cond, message) => { if (!cond) throw new Error(message); };
+
+(async () => {
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const browser = await chromium.launch();
+  const open = async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    page.errors = [];
+    page.on('pageerror', (e) => page.errors.push(e.message));
+    await page.route('**/__code', (route) => { doc = route.request().postData() || ''; route.fulfill({ body: '' }); });
+    await page.addInitScript(fake, origin);
+    await page.goto(origin + '/');
+    await page.waitForSelector('.cm-content');
+    await page.waitForTimeout(300);
+    return page;
+  };
+  const calls = (page, cmd) => page.evaluate((c) => window.__state.calls.filter((x) => x[0] === c).map((x) => x[1]), cmd);
+  const type = async (page, code) => { await page.click('.cm-content'); await page.keyboard.press('Control+A'); await page.keyboard.press('Delete'); await page.keyboard.insertText(code); };
+  let page = await open();
+
+  await test('S-02 editor berwarna dan error bertanda baris tampil dalam 2 detik', async () => {
+    ok(await page.locator('.cm-content span[class]').count() > 3, 'tidak ada pewarnaan sintaks');
+    await type(page, '<canvas></canvas>\n<script>\nwindow.motion = { renderFrame() { takAda(); } };\n</script>');
+    const from = Date.now();
+    await page.waitForSelector('#errbar:not([hidden])', { timeout: 2000 });
+    await page.waitForSelector('.cm-errline', { timeout: Math.max(1, 2000 - (Date.now() - from)) });
+    ok(await page.getByRole('button', { name: /Lompat ke baris \d+/ }).count() === 1, 'tombol lompat tidak ada');
+  });
+
+  await test('S-02 panel pengaturan terlihat utuh atau bisa digulir sendiri di 1280x720', async () => {
+    await page.click('#expert');
+    await page.click('#advanced summary'); await page.click('#sched summary');
+    const m = await page.evaluate(() => { const s = document.querySelector('#settings .scroll'), r = document.getElementById('render').getBoundingClientRect(); return { over: s.scrollHeight > s.clientHeight, flow: getComputedStyle(s).overflowY, top: r.top, bottom: r.bottom, right: r.right, page: document.documentElement.scrollHeight }; });
+    ok(!m.over || m.flow === 'auto', 'panel meluap tanpa gulir');
+    ok(m.top >= 0 && m.bottom <= 720 && m.right <= 1280, 'tombol Render di luar layar');
+    ok(m.page <= 720, 'halaman ikut tergulir');
+    await page.locator('#setsched').scrollIntoViewIfNeeded();
+    ok(await page.locator('#setsched').isVisible(), 'bagian bawah panel tidak terjangkau');
+  });
+
+  await test('S-02 estimasi lama ditandai usang lalu diperbarui', async () => {
+    await type(page, '<canvas></canvas><script>window.motion={renderFrame(){}}</script>');
+    await page.click('#estimate');
+    await page.waitForSelector('#status .estimate');
+    await page.fill('#duration', '12'); await page.press('#duration', 'Tab');
+    await page.waitForSelector('#status.stale .stale-note', { timeout: 500 });
+    await page.waitForSelector('#status:not(.stale) .estimate', { timeout: 6000 });
+    ok((await page.textContent('#status')).includes('360 frame'), 'estimasi belum dihitung ulang');
+  });
+
+  await test('S-02 tombol Render nonaktif dengan alasan di dekatnya', async () => {
+    await page.evaluate(() => { window.__state.reason = 'Durasi harus 0 sampai 600 detik'; });
+    await page.fill('#duration', '900'); await page.press('#duration', 'Tab');
+    await page.waitForSelector('#render:disabled');
+    ok((await page.textContent('#why')).includes('600 detik'), 'alasan tidak tertulis');
+    const gap = await page.evaluate(() => document.getElementById('render').getBoundingClientRect().top - document.getElementById('why').getBoundingClientRect().bottom);
+    ok(gap >= 0 && gap < 16, 'alasan jauh dari tombol');
+    const before = (await calls(page, 'enqueue')).length;
+    await page.keyboard.press('Control+Enter');
+    ok((await calls(page, 'enqueue')).length === before, 'Ctrl+Enter tetap merender');
+    await page.evaluate(() => { window.__state.reason = ''; });
+    await page.fill('#duration', '10'); await page.press('#duration', 'Tab');
+    await page.waitForSelector('#render:enabled');
+  });
+
+  await test('S-02 posisi geser dibulatkan ke frame render', async () => {
+    await page.evaluate(() => { const s = document.getElementById('scrub'); s.value = 1.234; s.dispatchEvent(new Event('input')); });
+    ok((await page.textContent('#time')).includes('frame 37'), 'waktu: ' + await page.textContent('#time'));
+  });
+
+  await page.close(); page = await open();
+  const job = (id, status, actions, message = '') => ({ id, name: 'job' + id, status, actions, message, output: '/tmp/hasil/ombak.mp4' });
+  await test('S-03 tombol sesuai keadaan job dan perintahnya', async () => {
+    const table = [['antre', ['ubah', 'naik', 'batal'], 'Antre', 'Ubah,↑,Batal'], ['kalibrasi', ['batal'], 'Kalibrasi', 'Batal'], ['render', ['jeda', 'batal'], 'Render', 'Jeda,Batal'],
+      ['jeda', ['lanjut', 'batal'], 'Dijeda', 'Lanjut,Batal'], ['gabung', ['batal'], 'Gabung & verifikasi', 'Batal'], ['gagal', ['coba', 'log'], 'Gagal', 'Coba lagi,Salin log'], ['selesai', ['buka', 'aset'], 'Selesai', 'Buka folder,Lihat aset']];
+    await page.evaluate((list) => { window.__state.jobs = list; window.__emit('jobs'); }, table.map((t, i) => job(i + 1, t[0], t[1])));
+    await page.waitForSelector('.job[data-status="selesai"]');
+    for (const [status, , label, buttons] of table) {
+      const row = page.locator(`.job[data-status="${status}"]`);
+      ok(await row.locator('.state').textContent() === label, 'label ' + status);
+      ok((await row.locator('.row').first().locator('button').allTextContents()).join() === buttons, `tombol ${status}: ${await row.locator('button').allTextContents()}`);
+    }
+    await page.locator('.job[data-status="gagal"] button', { hasText: 'Coba lagi' }).click();
+    ok((await calls(page, 'control')).at(-1).action === 'lanjut', 'Coba lagi tidak mengantre ulang');
+    await page.locator('.job[data-status="selesai"] button', { hasText: 'Buka folder' }).click();
+    ok((await calls(page, 'job_reveal')).at(-1).id === 7, 'Buka folder');
+    await page.locator('.job[data-status="selesai"] button', { hasText: 'Lihat aset' }).click();
+    ok(await page.isVisible('#aset') && await page.inputValue('#search') === 'ombak.mp4', 'Lihat aset');
+    await page.click('.tab[data-tab="studio"]');
+  });
+
+  await test('S-04 disk kurang: kebutuhan, ruang tersedia, dan Ganti folder', async () => {
+    await page.evaluate((j) => { window.__state.jobs = [j]; window.__emit('jobs'); }, job(9, 'gagal', ['coba', 'log'], 'Ruang disk kurang: butuh sekitar 8.0 GB, tersedia 1.2 GB.'));
+    await page.getByRole('button', { name: 'Ganti folder' }).click();
+    await page.waitForTimeout(100);
+    ok((await calls(page, 'job_update')).at(-1).settings.outDir === '/folder/baru', 'folder job tidak diganti');
+  });
+
+  await test('S-04 kode error di job: tombol Lompat ke baris', async () => {
+    await page.evaluate((j) => { window.__state.jobs = [j]; window.__emit('jobs'); }, job(10, 'gagal', ['coba', 'log'], 'Kode error: takAda is not defined (baris 3)'));
+    await page.locator('.job button', { hasText: 'Lompat ke baris 3' }).click();
+    await page.waitForSelector('.cm-errline');
+  });
+
+  await test('S-04 encoder GPU gagal: pengguna diberi tahu', async () => {
+    await page.evaluate(() => window.__emit('notice', 'Encoder GPU gagal, dilanjutkan dengan CPU'));
+    await page.waitForSelector('.toast.warn');
+  });
+
+  await test('S-04 FFmpeg tidak ada: penjelasan dan tombol Periksa ulang', async () => {
+    await page.evaluate(() => { window.__state.ffmpeg = false; });
+    await page.click('#ffagain', { force: true }).catch(() => {});
+    await page.evaluate(() => document.getElementById('ffagain').click());
+    await page.waitForSelector('#ffbar:not([hidden])');
+    ok((await page.textContent('#ffbar')).includes('PASANG-FFMPEG'), 'cara memasang tidak dijelaskan');
+    ok(await page.isDisabled('#render'), 'Render masih aktif');
+    await page.evaluate(() => { window.__state.ffmpeg = true; });
+    await page.click('#ffagain');
+    await page.waitForSelector('#ffbar', { state: 'hidden' });
+    await page.waitForSelector('#render:enabled');
+  });
+
+  const asset = (id, name) => ({ id, name, path: '/x/' + name, thumb: '', info: '1920×1080', size: 1e6, created: 0, renderSeconds: 1, ai: true, title: '', keywords: '', category: '', status: 'siap', reason: '', missing: false, collection: '', tags: '', verdict: 'gagal' });
+  await test('U-01 pemeriksaan sistem: tombol perbaikan sesuai yang gagal', async () => {
+    await page.evaluate(() => { window.__state.checks = [
+      { name: 'Browser (Chrome/Edge)', ok: false, detail: 'tidak ada' }, { name: 'FFmpeg', ok: false, detail: 'tidak ada' },
+      { name: 'Encoder GPU', ok: false, detail: 'pakai CPU' }, { name: 'Ruang disk', ok: false, detail: '1 GB' }]; });
+    await page.evaluate(() => systemCheck());
+    await page.waitForSelector('#mbody button');
+    const labels = await page.locator('#mbody button').allTextContents();
+    ok(labels.join('|') === 'Unduh Microsoft Edge|Buka folder pemasang|Ganti folder hasil|Periksa ulang', labels.join('|'));
+    await page.click('#mbody >> text=Buka folder pemasang');
+    ok((await calls(page, 'open_fix')).some((a) => a.what === 'ffmpeg'), 'open_fix tidak dipanggil');
+    await page.click('#mclose');
+  });
+
+  await test('S-05 aset muncul otomatis dalam 5 detik setelah render selesai', async () => {
+    await page.click('.tab[data-tab="aset"]');
+    await page.evaluate((a) => { window.__state.assets = [a]; window.__emit('jobs'); }, asset(1, 'ombak.mp4'));
+    await page.waitForSelector('.card b:text("ombak.mp4")', { timeout: 5000 });
+    ok(await page.textContent('.card .badge') === 'Gagal', 'label pemeriksaan tidak tampil');
+  });
+
+  await test('S-05 penghitung judul 70 karakter dan keyword tanpa duplikat', async () => {
+    await page.evaluate(() => { window.__state.verdict = { state: 'peringatan', items: [{ name: 'Durasi', state: 'lulus', detail: '10 dtk' }, { name: 'Sambungan loop', state: 'peringatan', detail: 'jauh' }] }; });
+    await page.click('.card b');
+    await page.waitForSelector('#verdict li');
+    await page.fill('#atitle', 'x'.repeat(100));
+    ok(await page.textContent('#tcount') === '70/70', await page.textContent('#tcount'));
+    await page.fill('#akeys', 'laut, Laut , ombak,, laut'); await page.press('#akeys', 'Tab');
+    ok(await page.inputValue('#akeys') === 'laut, ombak', await page.inputValue('#akeys'));
+  });
+
+  await test('S-05 hapus hanya setelah konfirmasi', async () => {
+    await page.evaluate(() => { window.__state.confirm = false; });
+    await page.click('#adelete'); await page.waitForTimeout(100);
+    ok((await calls(page, 'asset_delete')).length === 0, 'terhapus tanpa konfirmasi');
+    await page.evaluate(() => { window.__state.confirm = true; });
+    await page.click('#adelete'); await page.waitForTimeout(100);
+    ok((await calls(page, 'asset_delete')).length === 1, 'tidak terhapus setelah konfirmasi');
+  });
+
+  await test('S-05 nama pendek ditawarkan sebelum CSV ditulis', async () => {
+    await page.evaluate((a) => { window.__state.assets = [a]; window.__state.confirm = false; window.__emit('jobs'); }, asset(2, 'n'.repeat(40) + '.mp4'));
+    await page.waitForSelector('.card input[type=checkbox]');
+    await page.check('.card input[type=checkbox]');
+    await page.evaluate(() => { const ask = window.__TAURI__.dialog; window.__asked = ''; ask.confirm = async (m) => { window.__asked = m; return true; }; });
+    await page.click('#csv'); await page.waitForTimeout(300);
+    ok((await calls(page, 'shorten_names')).length === 1, 'nama pendek tidak ditawarkan');
+    ok((await calls(page, 'export_csv')).length === 2, 'CSV tidak ditulis ulang setelah nama dipendekkan');
+    ok((await page.textContent('#note')).includes('1 baris'), await page.textContent('#note'));
+  });
+
+  await test('tidak ada galat JavaScript di antarmuka', async () => ok(!page.errors.length, page.errors.join('; ')));
+  await page.close();
+
+  const bin = process.env.SM_BIN || path.join(root, 'src-tauri/target/release/stockmotion');
+  if (!fs.existsSync(bin)) console.log('DILEWATI pratinjau = hasil render (binari tidak ada, isi SM_BIN)');
+  else for (const [label, code] of [
+    ['kode dengan renderFrame', '<canvas></canvas><script>const c=document.querySelector("canvas"),x=c.getContext("2d");window.motion={duration:2,setup(w,h){c.width=w;c.height=h},renderFrame(t){x.fillStyle="#123";x.fillRect(0,0,c.width,c.height);x.fillStyle="#fc0";x.fillRect(t*140,40,40,100)}}</script>'],
+    ['kode requestAnimationFrame', '<canvas></canvas><script>const c=document.querySelector("canvas"),x=c.getContext("2d");c.width=320;c.height=180;let n=0;(function f(){n++;x.fillStyle="#123";x.fillRect(0,0,320,180);x.fillStyle="#0cf";x.fillRect(n*9,40,40,100);requestAnimationFrame(f)})()</script>'],
+  ]) await test(`S-02 frame pratinjau sama dengan hasil render (${label})`, async () => {
+    // Sama seperti aplikasi dan mesin render: HTML tanpa renderFrame ditata pada dasar 1080 lalu diperkecil.
+    const [w, h, scale] = code.includes('renderFrame') ? [320, 180, 1] : [1920, 1080, 1 / 6];
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sm-ui-'));
+    fs.writeFileSync(path.join(dir, 'a.html'), code);
+    cp.execFileSync(bin, ['cli', path.join(dir, 'a.html'), '--res', '320x180', '--fps', '10', '--durasi', '2', '--format', 'png-seq', '--cpu', '--presisi', '--out', dir], { stdio: 'pipe' });
+    const frames = fs.readdirSync(dir).find((f) => f.endsWith(' frames'));
+    doc = code;
+    const p = await browser.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: scale });
+    await p.goto(`${origin}/doc?w=${w}&h=${h}&seed=1`);
+    // Di aplikasi pratinjau berada dalam iframe dan memanggil frame 0 saat dimuat.
+    await p.evaluate(() => window.__motion.seek(0));
+    // Geser langsung dari awal ke frame 13, lalu 15, seperti di aplikasi.
+    for (const n of [13, 15]) {
+      await p.evaluate((t) => new Promise((done) => { addEventListener('message', function m(e) { if (e.data?.done !== undefined) { removeEventListener('message', m); done(); } }); postMessage({ seek: t, fps: 10, step: false }, '*'); }), n / 10);
+      await p.screenshot({ path: path.join(dir, 'p.png') });
+      const rendered = path.join(dir, frames, `frame${String(n + 1).padStart(5, '0')}.png`);
+      const out = cp.spawnSync('ffmpeg', ['-v', 'info', '-i', path.join(dir, 'p.png'), '-i', rendered, '-lavfi', '[0]format=rgb24[a];[1]format=rgb24[b];[a][b]psnr', '-f', 'null', '-']).stderr.toString();
+      const psnr = /average:(\S+)/.exec(out)?.[1];
+      if (process.env.SM_VERBOSE) { fs.copyFileSync(path.join(dir, 'p.png'), os.tmpdir() + '/sm-p.png'); fs.copyFileSync(rendered, os.tmpdir() + '/sm-r.png'); }
+      ok(psnr === 'inf' || Number(psnr) > 40, `frame ${n}: PSNR ${psnr}`);
+    }
+    await p.close(); fs.rmSync(dir, { recursive: true });
+  });
+
+  await browser.close(); server.close();
+  const failed = results.filter((r) => !r[0]).length;
+  console.log(`\n${results.length - failed} lulus, ${failed} gagal`);
+  process.exit(failed ? 1 : 0);
+})();

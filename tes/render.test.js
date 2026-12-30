@@ -1,0 +1,71 @@
+// S-04 (worker mati, GPU gagal) dan S-06 (jeda, tutup, lanjut) pada mesin render asli.
+// Butuh binari (SM_BIN), Chrome/Edge, dan FFmpeg. Jalankan: node tes/render.test.js
+const fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process');
+const root = path.join(__dirname, '..');
+const bin = process.env.SM_BIN || path.join(root, 'src-tauri/target/release/stockmotion');
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sm-render-'));
+const code = path.join(dir, 'a.html');
+fs.writeFileSync(code, '<canvas></canvas><script>const c=document.querySelector("canvas"),x=c.getContext("2d");window.motion={duration:8,setup(w,h){c.width=w;c.height=h},renderFrame(t){x.fillStyle="#123";x.fillRect(0,0,c.width,c.height);x.fillStyle="#fc0";x.fillRect(t*60,80,60,160);x.font="40px sans-serif";x.fillText(Math.round(t*10),20,40)}}</script>');
+
+let failed = 0;
+function test(name, fn) {
+  try { fn(); console.log('LULUS ', name); }
+  catch (e) { failed++; console.log('GAGAL ', name, '\n       ', e.message.split('\n')[0]); }
+}
+const ok = (cond, message) => { if (!cond) throw new Error(message); };
+// 8 dtk x 10 FPS = 80 frame = 4 potongan @ 20 frame.
+function render(name, extra = [], env = {}, cpu = true) {
+  const out = path.join(dir, name), work = path.join(dir, name + '-kerja');
+  fs.mkdirSync(out, { recursive: true });
+  const r = cp.spawnSync(bin, ['cli', code, '--res', '640x360', '--fps', '10', '--durasi', '8', '--worker', '1', '--out', out, '--kerja', work, ...(cpu ? ['--cpu'] : []), ...extra], { env: { ...process.env, ...env }, encoding: 'utf8' });
+  const video = fs.readdirSync(out).find((f) => f.endsWith('.mp4'));
+  return { status: r.status, text: r.stdout + r.stderr, work, video: video && path.join(out, video) };
+}
+const frames = (video) => cp.execFileSync('ffmpeg', ['-v', 'error', '-i', video, '-f', 'framemd5', '-'], { encoding: 'utf8' }).split('\n').filter((l) => l && l[0] !== '#').map((l) => l.split(',').pop().trim());
+const segments = (work) => (fs.existsSync(work) ? fs.readdirSync(work).filter((f) => f.startsWith('seg')) : []);
+
+const reference = render('acuan');
+test('render acuan: 80 frame', () => ok(reference.status === 0 && frames(reference.video).length === 80, reference.text));
+
+test('S-06 jeda, proses ditutup, lanjut: tidak ada frame hilang atau ganda', () => {
+  const first = render('jeda', ['--jeda-di', '45']);
+  ok(first.text.includes('DIJEDA') && !first.video, first.text);
+  ok(segments(first.work).length >= 2, 'potongan tidak tersimpan');
+  const second = render('jeda');
+  ok(second.status === 0, second.text);
+  const a = frames(reference.video), b = frames(second.video);
+  ok(b.length === 80, `jumlah frame ${b.length}`);
+  ok(a.join() === b.join(), 'isi frame berbeda dari render tanpa jeda');
+});
+
+test('S-04 worker mati: dicoba ulang 2 kali lalu berhasil', () => {
+  const r = render('ulang', [], { SM_FAIL_SEGMENT: '2' });
+  ok(r.status === 0 && r.text.includes('2 percobaan ulang'), r.text);
+  ok(frames(r.video).join() === frames(reference.video).join(), 'hasil berbeda setelah dicoba ulang');
+});
+
+test('S-04 worker tetap mati: potongan selesai disimpan dan dipakai saat coba lagi', () => {
+  const r = render('mati', [], { SM_FAIL_SEGMENT: '3', SM_FAIL_AT: '2' });
+  ok(r.status !== 0 && r.text.includes('2 dari 4 potongan sudah disimpan'), r.text);
+  ok(segments(r.work).length === 2, 'potongan tersimpan: ' + segments(r.work));
+  const stamp = segments(r.work).map((f) => fs.statSync(path.join(r.work, f)).mtimeMs);
+  const again = render('mati', ['--jeda-di', '61']);
+  ok(segments(again.work).slice(0, 2).map((f) => fs.statSync(path.join(again.work, f)).mtimeMs).join() === stamp.join(), 'potongan lama dirender ulang');
+  const done = render('mati');
+  ok(done.status === 0 && frames(done.video).join() === frames(reference.video).join(), done.text);
+});
+
+test('S-04 encoder GPU gagal: lanjut dengan CPU dan diberi tahu', () => {
+  const r = render('gpu', [], { SM_FAKE_GPU: '1' }, false);
+  ok(r.status === 0 && r.text.includes('Encoder GPU gagal, dilanjutkan dengan CPU'), r.text);
+  ok(r.text.includes('libx264') && frames(r.video).length === 80, r.text);
+});
+
+test('S-01 cek satu file dari baris perintah', () => {
+  const r = cp.spawnSync(bin, ['cli', '--cek', reference.video], { encoding: 'utf8' });
+  ok(r.status === 1 && /GAGAL\s+Resolusi\s+640×360/.test(r.stdout) && /LULUS\s+Jumlah frame\s+80 dari 80/.test(r.stdout) && r.stdout.includes('HASIL: Gagal'), r.stdout);
+});
+
+fs.rmSync(dir, { recursive: true, force: true });
+console.log(failed ? `\n${failed} gagal` : '\nsemua lulus');
+process.exit(failed ? 1 : 0);

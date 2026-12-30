@@ -1,0 +1,18 @@
+<canvas id="c"></canvas>
+<script>
+const c = document.getElementById('c'), x = c.getContext('2d');
+let W, H;
+window.motion = {
+  duration: 10,
+  setup(w, h) { W = c.width = w; H = c.height = h; },
+  renderFrame(t) {
+    const f = t / 10;
+    x.fillStyle = '#0b1020'; x.fillRect(0, 0, W, H);
+    for (let k = 0; k < 7; k++) {
+      x.beginPath(); x.moveTo(0, H);
+      for (let i = 0; i <= 120; i++) x.lineTo(i / 120 * W, H * (.3 + k * .09) + Math.sin(i / 120 * 9 + f * Math.PI * 2 * (k % 3 + 1) + k) * H * .06);
+      x.lineTo(W, H); x.fillStyle = 'hsla(' + (190 + k * 22) + ',80%,55%,.45)'; x.fill();
+    }
+  }
+};
+</script>

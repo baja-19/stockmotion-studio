@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>StockMotion Studio 5</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header>
+  <b class="logo">StockMotion</b>
+  <nav><button class="tab on" data-tab="studio">Studio</button><button class="tab" data-tab="aset">Aset</button><button class="tab" data-tab="jual">Penjualan</button></nav>
+  <span class="grow"></span>
+  <button id="monitor" title="Pemakaian sumber daya. Klik untuk grafik 5 menit."></button>
+  <button id="cmd" title="Cari perintah (Ctrl+K)">⌘ Ctrl+K</button>
+  <button id="look" title="Tema dan ukuran teks">◐</button>
+  <button id="tools">Alat</button>
+</header>
+<canvas id="graph" hidden width="900" height="140"></canvas>
+<main id="studio">
+  <nav id="rail" aria-label="Proyek">
+    <button id="gallery" title="Galeri template"><i>▦</i>Template</button>
+    <button id="open" title="Buka file (Ctrl+O)"><i>📄</i>Buka</button>
+    <button id="folder" title="Buka folder proyek berisi index.html dan aset"><i>📁</i>Folder</button>
+    <button id="paste" title="Tempel kode dari clipboard"><i>📋</i>Tempel</button>
+    <button id="ai" title="Asisten AI"><i>✦</i>AI</button>
+    <button id="parambtn" title="Ubah warna dan teks tanpa edit kode"><i>🎨</i>Parameter</button>
+    <button id="variants" title="Varian komposisi dan gerak"><i>⧉</i>Varian</button>
+    <button id="prof" class="expert" title="Waktu gambar per detik video"><i>📊</i>Profil</button>
+    <button id="history" title="Riwayat versi kode"><i>↺</i>Riwayat</button>
+    <button id="keep" title="Simpan template; proyek folder juga menulis index.html (Ctrl+S)"><i>★</i>Simpan</button>
+    <button id="package" title="Ekspor atau impor paket proyek"><i>📦</i>Paket</button>
+    <button id="clear" title="Kosongkan editor"><i>✕</i>Kosong</button>
+    <select id="template" hidden><option value="">Template…</option></select><button id="library" hidden>Template saya</button>
+  </nav>
+  <section id="edpane">
+    <div class="row"><input id="name" placeholder="Nama proyek" aria-label="Nama proyek" class="grow"><button id="outdir" title="Folder tempat video hasil">Folder hasil</button></div>
+    <div id="namehint"></div>
+    <div id="project" hidden></div>
+    <div id="params" hidden></div>
+    <div class="editor" id="code"></div>
+  </section>
+  <div class="split v" id="split-ed" tabindex="0" role="separator" aria-label="Lebar editor (panah kiri/kanan, Enter melipat)"></div>
+  <section id="viewpane">
+    <div id="ffbar" role="alert" hidden><b>FFmpeg tidak ditemukan.</b> Klik dua kali <code>PASANG-FFMPEG.bat</code> di folder aplikasi (perlu internet), atau taruh <code>ffmpeg.exe</code> dan <code>ffprobe.exe</code> di sebelah <code>StockMotion.exe</code>. <button id="ffagain">Periksa ulang</button></div>
+    <div id="errbar" role="alert" hidden></div>
+    <div id="stage"><div id="box"></div></div>
+    <div class="row"><button id="play" title="Putar atau jeda (Spasi)">Putar</button><input id="scrub" class="grow" type="range" min="0" step="0.01" value="0" aria-label="Posisi waktu"><span id="time"></span><select id="guide" title="Panduan di pratinjau"><option value="">Tanpa panduan</option><option value="safe">Safe area</option><option value="thirds">Sepertiga</option><option value="left">Ruang teks kiri</option><option value="right">Ruang teks kanan</option></select></div>
+  </section>
+  <div class="split v" id="split-set" tabindex="0" role="separator" aria-label="Lebar pengaturan (panah kiri/kanan, Enter melipat)"></div>
+  <aside id="settings">
+    <div class="scroll">
+      <div class="seg" role="group" aria-label="Mode tampilan"><button id="simple">Sederhana</button><button id="expert">Ahli</button></div>
+      <label class="wide">Preset <select id="preset"><option value="bebas">Bebas</option><option value="draf">Draf kilat 720p30</option><option value="adobe">Adobe Stock</option><option value="shutterstock">Shutterstock</option><option value="youtube">YouTube</option><option value="reels">Reels/TikTok</option><option value="master">Master 8K144</option></select></label>
+      <div class="fields">
+        <label>Durasi (dtk) <input id="duration" type="number" min="1" max="600" step="any"></label>
+        <label>Resolusi <select id="size"></select></label>
+        <label>Rasio <select id="ratio"><option value="16:9">16:9</option><option value="9:16">9:16</option><option value="1:1">1:1</option><option value="4:5">4:5</option></select></label>
+        <label class="expert">FPS <select id="fps"></select></label>
+      </div>
+      <span id="durnote" class="warn"></span>
+      <label class="wide expert">Format <select id="format"></select></label>
+      <label class="check"><input type="checkbox" id="aiCode"> Kode dibuat AI</label>
+      <details id="advanced" class="expert"><summary>Lanjutan</summary>
+        <div class="fields">
+          <label>Kecepatan <select id="speed"><option>0.25</option><option>0.5</option><option>1</option><option>1.5</option><option>2</option><option>3</option><option>4</option></select></label>
+          <label>Seed <input id="seed" type="number" min="0"></label>
+          <label>Motion blur <select id="subframes"><option value="1">Mati</option><option>2</option><option>4</option><option>8</option></select></label>
+          <label>Pemakaian <select id="mode"><option value="hemat">Hemat</option><option value="seimbang">Seimbang</option><option value="maksimal">Maksimal</option></select></label>
+          <label>Cuplikan dari <input id="rangeFrom" type="number" min="0" step="0.5"></label>
+          <label>sampai <input id="rangeTo" type="number" min="0" step="0.5"></label>
+        </div>
+        <label class="check"><input type="checkbox" id="gpu"> Encoder GPU</label><label class="check"><input type="checkbox" id="fast"> Tangkap cepat (JPEG)</label><label class="check"><input type="checkbox" id="supersample"> Supersampling 2x</label>
+        <label class="check"><input type="checkbox" id="dither"> Anti-banding</label><label class="check"><input type="checkbox" id="alpha"> Transparan</label>
+      </details>
+      <details id="sched" class="expert"><summary>Jadwal render malam</summary>
+        <div class="fields"><label>Mulai pukul <input id="startat" type="time"></label><label>Sesudah selesai <select id="after"><option value="">Biarkan menyala</option><option value="sleep">Sleep</option><option value="shutdown">Matikan laptop</option></select></label></div>
+        <button id="setsched">Terapkan jadwal</button><small id="schedinfo"></small>
+      </details>
+    </div>
+    <div class="actions">
+      <div id="adobe"></div>
+      <div id="status" aria-live="polite"></div>
+      <div id="editing"></div>
+      <div class="row three"><button id="estimate" title="Ctrl+E">Estimasi</button><button id="loop">Cek loop</button><button id="multi">Banyak output</button></div>
+      <div id="why" class="warn" aria-live="polite"></div>
+      <button id="render" class="primary" title="Ctrl+Enter" aria-describedby="why">Render</button>
+    </div>
+  </aside>
+  <div class="split h" id="split-q" tabindex="0" role="separator" aria-label="Tinggi antrean (panah atas/bawah, Enter melipat)"></div>
+  <section id="queue"><div class="row"><button id="qtoggle" class="ghost" aria-expanded="true">▾ Antrean</button><span id="qsummary" class="muted"></span></div><div id="jobs"></div></section>
+</main>
+<main id="aset" hidden>
+  <div class="row wrap"><input id="search" class="grow" placeholder="Cari nama, judul, keyword, koleksi, tag…" aria-label="Cari aset"><select id="coll" aria-label="Koleksi"><option value="">Semua koleksi</option></select><select id="sort" aria-label="Urutan"><option value="baru">Terbaru</option><option value="nama">Nama</option><option value="ukuran">Ukuran</option></select><button id="view">Tampilan daftar</button><button id="import">Impor folder</button><button id="csv" class="primary">Ekspor CSV</button></div>
+  <details id="bulkbox"><summary>Edit massal (yang dicentang)</summary>
+    <div class="row wrap"><button id="all">Centang semua</button><select id="preset-kw"><option value="">Preset keyword…</option></select><input id="bkeys" class="grow" placeholder="Keyword yang ditambahkan, pisahkan koma"><button id="psave">Simpan preset</button><select id="bcat"><option value="">Kategori tetap</option></select><select id="bstat"><option value="">Status tetap</option><option>siap</option><option>terunggah</option><option>diterima</option><option>ditolak</option></select></div>
+    <div class="row wrap"><input id="bcoll" list="colls" placeholder="Koleksi (kosong = tetap)"><input id="btags" class="grow" placeholder="Tag yang ditambahkan, pisahkan koma"><button id="bulk" class="primary">Terapkan</button></div>
+  </details>
+  <datalist id="colls"></datalist>
+  <div id="note" role="status"></div>
+  <div id="grid" class="grid"></div>
+  <dialog id="detail">
+    <video id="video" controls></video><div id="dinfo" class="muted"></div>
+    <label>Nama file <input id="aname"></label><label>Judul <span id="tcount" class="muted">0/70</span><input id="atitle" maxlength="70"></label><label>Keyword <textarea id="akeys" rows="3"></textarea></label>
+    <label>Koleksi <input id="acoll" list="colls"></label><label>Tag <input id="atags" placeholder="pisahkan koma"></label>
+    <label>Kategori <select id="acat"></select></label><label>Status <select id="astatus"><option>siap</option><option>terunggah</option><option>diterima</option><option>ditolak</option></select></label><label>Alasan ditolak <input id="areason"></label>
+    <div class="row wrap"><button id="ameta">Isi judul &amp; keyword otomatis</button><button id="aimeta">Isi dengan AI</button><button id="acheck">Periksa kualitas</button></div>
+    <div id="verdict"></div>
+    <div id="aquality"></div>
+    <details id="readybox" open><summary>Siap unggah?</summary><ul id="ready"></ul></details>
+    <div class="row wrap"><button id="asave" class="primary">Simpan</button><button id="areveal">Buka folder</button><button id="aopen">Buka proyek</button><button id="adelete">Hapus</button><span class="grow"></span><button id="aclose">Tutup</button></div>
+    <div id="aerr" class="err"></div>
+  </dialog>
+</main>
+<main id="jual" hidden></main>
+<dialog id="modal" aria-labelledby="mtitle"><div class="row"><b id="mtitle" class="grow"></b><button id="mclose" title="Tutup (Esc)">✕</button></div><div id="mbody"></div></dialog>
+<dialog id="palette"><input id="pinput" placeholder="Ketik perintah…" aria-label="Cari perintah"><div id="plist" role="listbox"></div></dialog>
+<dialog id="countdown"><p id="cdtext"></p><button id="cdcancel" class="primary">Batalkan</button></dialog>
+<div id="toasts" aria-live="polite"></div>
+<div id="coach" hidden></div>
+<script src="editor.js"></script>
+<script src="params.js"></script>
+<script src="templates.js"></script>
+<script src="app.js"></script>
+<script src="ux.js"></script>
+<script src="v4.js"></script>
+</body></html>

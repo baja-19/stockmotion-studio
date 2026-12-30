@@ -1,0 +1,1 @@
+{ "bundle": { "active": true, "targets": ["nsis"], "resources": { "../bin/ffmpeg.exe": "bin/ffmpeg.exe", "../bin/ffprobe.exe": "bin/ffprobe.exe" } } }

@@ -1,0 +1,3 @@
+{ "private": true, "scripts": { "build": "esbuild editor.js --bundle --minify --outfile=../ui/editor.js" },
+  "dependencies": { "codemirror": "^6", "@codemirror/lang-html": "^6", "@codemirror/theme-one-dark": "^6", "@codemirror/view": "^6", "@codemirror/state": "^6" },
+  "devDependencies": { "esbuild": "^0.25" } }
