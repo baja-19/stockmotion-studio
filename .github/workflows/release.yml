@@ -1,0 +1,107 @@
+# R-04: terbitkan rilis Windows bila versi di tauri.conf.json belum punya tag.
+name: Rilis
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rilis
+  cancel-in-progress: false
+
+jobs:
+  rilis:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Runtime C ikut di dalam exe, agar jalan tanpa memasang Visual C++ Redistributable.
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - name: Jangan ubah akhir baris saat checkout
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v6
+
+      - name: Baca versi dan cek tag
+        id: versi
+        run: |
+          v=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          found=$(git ls-remote --tags origin "refs/tags/v$v")
+          echo "v=$v" >> "$GITHUB_OUTPUT"
+          if [ -n "$found" ]; then
+            echo "buat=false" >> "$GITHUB_OUTPUT"
+            echo "Tag v$v sudah ada, tidak membuat rilis."
+          else
+            echo "buat=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Unduh FFmpeg untuk tes
+        if: steps.versi.outputs.buat == 'true'
+        shell: pwsh
+        run: |
+          ./ambil-ffmpeg.ps1
+          "$PWD\bin" >> $env:GITHUB_PATH
+
+      - name: Build
+        if: steps.versi.outputs.buat == 'true'
+        working-directory: src-tauri
+        run: cargo build --release --locked
+
+      - name: cargo test
+        if: steps.versi.outputs.buat == 'true'
+        working-directory: src-tauri
+        run: cargo test --release --locked
+
+      - name: Tes render
+        if: steps.versi.outputs.buat == 'true'
+        run: SM_BIN="$(cygpath -w "$PWD/src-tauri/target/release/stockmotion.exe")" node tes/render.test.js
+
+      - name: Tes parameter dan kontras
+        if: steps.versi.outputs.buat == 'true'
+        run: |
+          node tes/params.test.js
+          node tes/kontras.test.js
+
+      - name: Bungkus ZIP
+        if: steps.versi.outputs.buat == 'true'
+        env:
+          V: ${{ steps.versi.outputs.v }}
+        run: |
+          name="StockMotion-Studio-v$V-windows-x64"
+          mkdir -p "dist/$name/bin"
+          cp src-tauri/target/release/stockmotion.exe "dist/$name/bin/StockMotion.exe"
+          find src-tauri/target/release -maxdepth 1 -name '*.dll' -exec cp {} "dist/$name/bin/" \;
+          cp ./*.bat ambil-ffmpeg.ps1 BACA-DULU.md "dist/$name/"
+          cp -r contoh "dist/$name/"
+          cd dist
+          7z a -tzip "$name.zip" "$name"
+          sha256sum "$name.zip" > "$name.zip.sha256"
+
+      - name: Terbitkan rilis
+        if: steps.versi.outputs.buat == 'true'
+        env:
+          V: ${{ steps.versi.outputs.v }}
+        run: |
+          awk -v head="## $V" 'index($0, head " ") == 1 || $0 == head {f=1; next} f && /^## /{exit} f' CHANGELOG.md > catatan.md
+          test -s catatan.md
+          cat >> catatan.md <<EOF
+
+          ---
+          Berkas ini **tidak ditandatangani**, jadi Windows SmartScreen bisa memberi peringatan.
+
+          **Diuji di runner GitHub** (Windows, tanpa GPU) pada commit ${GITHUB_SHA::7}: cargo test, tes render, parameter, dan kontras lulus.
+
+          **Diuji di laptop:** berkas rilis ini belum diuji.
+
+          Cara pakai: ekstrak ke folder baru, lalu klik dua kali JALANKAN.bat (FFmpeg diunduh saat pertama dipakai).
+          EOF
+          name="StockMotion-Studio-v$V-windows-x64"
+          gh release create "v$V" "dist/$name.zip" "dist/$name.zip.sha256" --title "StockMotion Studio $V" --notes-file catatan.md --latest --target "$GITHUB_SHA"
