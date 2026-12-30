@@ -192,14 +192,17 @@ Baris bertanda **Dugaan** belum dibuktikan. Ukur dulu sebelum mengubah.
 | Item | Status | Commit | Diuji di |
 |---|---|---|---|
 | F-01 estimasi | Sebagian (video pendek) | lihat `git log` | Linux saja |
-| F-02 potongan GPU | Belum | | |
+| F-02 potongan GPU | Lulus; implementasi ada di main setelah v0.9.2 | 176a004 | Windows 11 laptop, 31 Des 2026: render 8/8 lulus termasuk simulasi gagal 50% dan pemulihan CPU |
 | F-03 cek disk | Belum | | |
 | F-04 checksum | Belum | | |
 | F-05 dependensi tes | Belum | | |
-| F-06 judul | Belum | | |
+| F-06 judul | Lulus melalui R-02 (0.9.3) | persiapan 0.9.3 | Windows 11 laptop, judul jendela dan halaman konsisten |
 | Performa (bagian 5) | Belum | | |
 | UI/UX dan fitur P2 (bagian 6, 7) | Belum | | |
-| Rilis (bagian 13) | Belum | | |
+| R-01 versi 0.9.3 | Selesai | persiapan rilis 0.9.3 | Windows 11 laptop; cargo test versi 0.9.3, 39/39 |
+| R-02 judul 0.9.3 | Selesai | persiapan rilis 0.9.3 | Windows 11 laptop; judul jendela dan halaman konsisten |
+| R-03 changelog 0.9.3 | Selesai | persiapan rilis 0.9.3 | CHANGELOG dan BACA-DULU memuat hasil uji serta batas yang belum diuji |
+| Rilis (bagian 13) | Menunggu push dan GitHub Actions | | |
 
 ## 13. Rilis GitHub
 
