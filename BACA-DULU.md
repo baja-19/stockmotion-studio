@@ -15,25 +15,28 @@ jadi Windows mungkin memberi peringatan. Bila tidak terbuka, pakai `BUILD-WINDOW
 
 K-05 hanya menghapus lalu memulihkan file kecil yang dibuat uji itu sendiri.
 
-## Status PRD v8
-| Item | Status | Catatan |
-|---|---|---|
-| K-01 build Windows berjalan | Belum | Exe berhasil dibuat, belum pernah dijalankan di Windows. |
-| K-02 koreksi estimasi | Diukur di Linux | `baseline.md` mencatat tebakan di 10% dan 50% progres. Angka laptop belum ada. |
-| K-03 4K60 60 detik | Diukur di Linux | Angka laptop belum ada. |
-| K-04 encoder AMD + cadangan CPU | Cadangan lulus di Linux (kegagalan buatan) | AMD asli belum diuji. Tombol Estimasi sekarang juga pindah ke CPU bila GPU gagal. |
-| K-05 Recycle Bin | Lulus di Trash Linux | Windows belum diuji. |
-| U-01 pemeriksaan sistem | Selesai | Ditambah tombol perbaikan; muncul sendiri bila FFmpeg atau browser tidak ada. |
-| P-01 waktu per tahap | Alat ukur siap | Angka laptop belum ada. |
-| K-06 sampai K-09, U-02 sampai U-05, P-02 sampai P-05, F-01 sampai F-05 | Belum dikerjakan | P-02 sudah diukur oleh `UJI-LAPTOP.bat` bila GPU jalan. |
+## Status
+PRD yang berlaku: **`PRD-UPGRADE.md`** (berisi prompt untuk AI, daftar masalah, dan status).
 
-Perbaikan lain: "Buka folder" di Windows untuk jalur yang berspasi (belum diuji di Windows).
+Laporan uji laptop 30 Des 2026 (commit `9d5af80`): build native dan tes otomatis lulus, 60 detik 4K60 selesai,
+uji AMD, cadangan CPU, dan Recycle Bin lulus. Jendela aplikasi asli belum diuji dengan tangan.
+Perbaikan estimasi video pendek sesudahnya baru diuji di Linux.
+
+## Angka di Linux 2 core tanpa GPU (encoder CPU)
+| Kasus | Estimasi | Nyata | Tebakan di 10% | RAM puncak | Ukuran | Syarat Adobe |
+|---|---|---|---|---|---|---|
+| Gelombang 10 dtk, 1080p30 | 13 dtk | 13 dtk | 13 dtk | 2,9 GB | 1,7 MB | Lulus |
+| Tahun Baru 60 dtk, 1080p60 | 336 dtk | 359 dtk | 347 dtk | 3,3 GB | 144 MB | Lulus |
+| Tahun Baru 60 dtk, 4K60 | 1211 dtk | 1285 dtk | 1252 dtk | 4,5 GB | 369 MB | Lulus |
+
+Dua baris 60 detik diukur sebelum perbaikan estimasi video pendek; rumus untuk video panjang di progres 10% tidak berubah.
+RAM adalah jumlah semua proses (memori bersama terhitung berulang). Video belum saya tonton penuh.
 
 ## Cek satu file
 Seret video ke `CEK-VIDEO.bat`. Lulus pemeriksaan bukan jaminan diterima. Tetap tonton videonya.
 
 ## Tes (Linux)
-`cargo test` (36), `node tes/ui.test.js` (18, antarmuka asli dengan backend tiruan),
+`cargo test` (37), `node tes/ui.test.js` (18, antarmuka asli dengan backend tiruan),
 `node tes/render.test.js` (6), `tes/params.test.js`, `tes/kontras.test.js`: semua lulus.
 
 ## Mengubah editor
