@@ -123,7 +123,7 @@ const ok = (cond, message) => { if (!cond) throw new Error(message); };
   const job = (id, status, actions, message = '') => ({ id, name: 'job' + id, status, actions, message, output: '/tmp/hasil/ombak.mp4' });
   await test('S-03 tombol sesuai keadaan job dan perintahnya', async () => {
     const table = [['antre', ['ubah', 'naik', 'batal'], 'Antre', 'Ubah,↑,Batal'], ['kalibrasi', ['batal'], 'Kalibrasi', 'Batal'], ['render', ['jeda', 'batal'], 'Render', 'Jeda,Batal'],
-      ['jeda', ['lanjut', 'batal'], 'Dijeda', 'Lanjut,Batal'], ['gabung', ['batal'], 'Gabung & verifikasi', 'Batal'], ['gagal', ['coba', 'log'], 'Gagal', 'Coba lagi,Salin log'], ['selesai', ['buka', 'aset'], 'Selesai', 'Buka folder,Lihat aset']];
+      ['jeda', ['lanjut', 'batal'], 'Dijeda', 'Lanjut,Batal'], ['gabung', ['batal'], 'Gabung & verifikasi', 'Batal'], ['gagal', ['coba', 'log'], 'Gagal', 'Coba lagi,Salin log'], ['selesai', ['buka', 'aset'], 'Selesai', 'Buka folder,Lihat aset'], ['tanya', ['gpu', 'cpu', 'batal'], 'Menunggu persetujuan', 'Coba GPU lagi,Pakai CPU,Batal']];
     await page.evaluate((list) => { window.__state.jobs = list; window.__emit('jobs'); }, table.map((t, i) => job(i + 1, t[0], t[1])));
     await page.waitForSelector('.job[data-status="selesai"]');
     for (const [status, , label, buttons] of table) {
@@ -133,6 +133,8 @@ const ok = (cond, message) => { if (!cond) throw new Error(message); };
     }
     await page.locator('.job[data-status="gagal"] button', { hasText: 'Coba lagi' }).click();
     ok((await calls(page, 'control')).at(-1).action === 'lanjut', 'Coba lagi tidak mengantre ulang');
+    await page.locator('.job[data-status="tanya"] button', { hasText: 'Pakai CPU' }).click();
+    ok((await calls(page, 'control')).at(-1).action === 'cpu', 'F-02 Pakai CPU');
     await page.locator('.job[data-status="selesai"] button', { hasText: 'Buka folder' }).click();
     ok((await calls(page, 'job_reveal')).at(-1).id === 7, 'Buka folder');
     await page.locator('.job[data-status="selesai"] button', { hasText: 'Lihat aset' }).click();

@@ -1,5 +1,10 @@
 # Catatan perubahan
 
+## 0.9.3 (belum dirilis)
+
+### Perubahan
+- Bila encoder GPU gagal di tengah render, potongan yang sudah jadi tidak lagi terhapus. Job menunggu pilihan: coba GPU lagi, pakai CPU, atau batal (M-02).
+
 ## 0.9.2 (30 Desember 2026)
 
 ### Perubahan

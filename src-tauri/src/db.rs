@@ -40,6 +40,14 @@ impl Db {
     pub fn next_job(&self) -> Option<(i64, String)> { self.0.lock().unwrap().query_row("SELECT id,settings FROM jobs WHERE status='antre' ORDER BY pos, id LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?))).ok() }
     pub fn set_job(&self, id: i64, status: &str, message: &str) { let _ = self.0.lock().unwrap().execute("UPDATE jobs SET status=?, message=? WHERE id=?", params![status, message, id]); }
     pub fn job_status(&self, id: i64) -> String { self.0.lock().unwrap().query_row("SELECT status FROM jobs WHERE id=?", [id], |r| r.get(0)).unwrap_or_default() }
+    /// F-02: pengguna menyetujui CPU untuk job ini.
+    pub fn job_use_cpu(&self, id: i64) -> Result<(), String> {
+        let c = self.0.lock().unwrap();
+        let text: String = e(c.query_row("SELECT settings FROM jobs WHERE id=?", [id], |r| r.get(0)))?;
+        let mut v: serde_json::Value = serde_json::from_str(&text).map_err(|x| x.to_string())?;
+        v["gpu"] = false.into();
+        e(c.execute("UPDATE jobs SET settings=? WHERE id=?", params![v.to_string(), id])).map(|_| ())
+    }
     pub fn set_output(&self, id: i64, path: &str) { let _ = self.0.lock().unwrap().execute("UPDATE jobs SET output=? WHERE id=?", params![path, id]); }
     pub fn delete_job(&self, id: i64) { let _ = self.0.lock().unwrap().execute("DELETE FROM jobs WHERE id=?", [id]); }
     pub fn jobs(&self) -> Result<Vec<Job>, String> {

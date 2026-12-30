@@ -61,6 +61,21 @@ test('S-04 encoder GPU gagal: lanjut dengan CPU dan diberi tahu', () => {
   ok(r.text.includes('libx264') && frames(r.video).length === 80, r.text);
 });
 
+test('F-02 GPU gagal di 50%: berhenti dan minta pilihan, potongan tetap ada', () => {
+  const r = render('gpu50', [], { SM_GPU_FAIL_AT: '40' }, false);
+  ok(r.status !== 0 && !r.video && r.text.includes('gagal di tengah render: 2 dari 4 potongan'), r.text);
+  ok(segments(r.work).length === 2, `potongan tersisa ${segments(r.work).length}`);
+});
+
+test('F-02 pilih CPU: potongan GPU disimpan sampai hasil CPU jadi', () => {
+  const paused = render('gpu50', ['--jeda-di', '45']);
+  ok(paused.text.includes('DIJEDA') && segments(paused.work).length === 2, 'potongan GPU hilang sebelum hasil CPU jadi: ' + paused.text);
+  const done = render('gpu50');
+  ok(done.status === 0 && done.text.includes('dilanjutkan dengan CPU'), done.text);
+  ok(frames(done.video).join() === frames(reference.video).join(), 'hasil tidak sama dengan render CPU penuh');
+  ok(!fs.existsSync(done.work), 'folder kerja tidak dibersihkan');
+});
+
 test('S-01 cek satu file dari baris perintah', () => {
   const r = cp.spawnSync(bin, ['cli', '--cek', reference.video], { encoding: 'utf8' });
   ok(r.status === 1 && /GAGAL\s+Resolusi\s+640×360/.test(r.stdout) && /LULUS\s+Jumlah frame\s+80 dari 80/.test(r.stdout) && r.stdout.includes('HASIL: Gagal'), r.stdout);

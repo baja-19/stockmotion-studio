@@ -78,6 +78,7 @@ pub fn actions(status: &str) -> &'static [&'static str] {
         "kalibrasi" | "gabung" => &["batal"],
         "render" => &["jeda", "batal"],
         "jeda" => &["lanjut", "batal"],
+        "tanya" => &["gpu", "cpu", "batal"],
         "gagal" => &["coba", "log", "hapus"],
         "selesai" => &["buka", "aset", "hapus"],
         "batal" => &["hapus"],
@@ -89,6 +90,8 @@ pub fn actions(status: &str) -> &'static [&'static str] {
 mod tests {
     use super::*;
     fn good() -> Facts { Facts { ext: "mp4".into(), codec: "h264".into(), width: 3840, height: 2160, fps: 60.0, seconds: 10.0, bytes: 1_000_000, frames: 600, expected: Some(600), ai: Some(true) } }
+    #[test]
+    fn f02_job_menunggu_persetujuan_punya_tiga_pilihan() { assert_eq!(actions("tanya"), ["gpu", "cpu", "batal"]); }
     fn state(f: Facts, q: Report, name: &str) -> State { judge(&f, &q).items.iter().find(|i| i.name == name).unwrap().state }
     fn with(change: impl FnOnce(&mut Facts)) -> Facts { let mut f = good(); change(&mut f); f }
 

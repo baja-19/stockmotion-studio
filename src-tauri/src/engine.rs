@@ -66,6 +66,8 @@ fn rate_sub(f: f64, n: u32) -> String {
     match r.split_once('/') { Some((a, b)) => format!("{}/{b}", a.parse::<u64>().unwrap() * n as u64), None => format!("{}", f * n as f64) }
 }
 
+fn hardware(encoder: &str) -> bool { ["_nvenc", "_amf", "_qsv", "_videotoolbox"].iter().any(|s| encoder.ends_with(s)) }
+
 pub fn encode_args(st: &Settings, encoder: &str, frames: u64, sub: u32, out: &Path) -> Vec<String> {
     let (codec, _) = format_of(&st.format).unwrap();
     let mut a = s(&["-y", "-v", "error", "-f", "image2pipe", "-framerate", &rate_sub(st.fps, sub), "-i", "pipe:0"]);
@@ -75,7 +77,7 @@ pub fn encode_args(st: &Settings, encoder: &str, frames: u64, sub: u32, out: &Pa
     vf.push(format!("scale={}:{}:flags=lanczos+accurate_rnd{}", st.width, st.height, if lossless { "" } else { ":out_color_matrix=bt709:out_range=tv" }));
     if st.dither && !lossless { vf.push("format=yuv444p".into()); vf.push("gradfun=1.2".into()); }
     a.extend(s(&["-vf", &vf.join(","), "-c:v", encoder]));
-    let hw = encoder.ends_with("_nvenc") || encoder.ends_with("_amf") || encoder.ends_with("_qsv") || encoder.ends_with("_videotoolbox");
+    let hw = hardware(encoder);
     let kbps = |bpp: f64| format!("{}k", (st.width as f64 * st.height as f64 * st.fps * bpp / 1000.0).round());
     a.extend(match codec {
         "h264" if hw => s(&["-pix_fmt", "yuv420p", "-b:v", &kbps(0.12)]),
@@ -325,7 +327,9 @@ pub struct Output { pub path: PathBuf, pub info: String, pub seconds: f64,
     pub phases: Vec<(&'static str, f64)> }
 
 #[derive(Serialize, Deserialize)]
-struct Fixed { encoder: String, sequential: bool, workers: u32, stages: String, segment: u64, samples: Vec<(u64, f64)> }
+struct Fixed { encoder: String, sequential: bool, workers: u32, stages: String, segment: u64, samples: Vec<(u64, f64)>,
+    /// Potongan dibuat dengan encoder GPU.
+    #[serde(default)] gpu: bool }
 
 /// Ruang kosong pada disk yang memuat `path`.
 pub fn free_space(path: &Path) -> Option<u64> {
@@ -372,6 +376,13 @@ pub fn with_retry<T>(retries: u32, mut f: impl FnMut(u32) -> Result<T, String>) 
 }
 
 pub const GPU_FALLBACK: &str = "Encoder GPU gagal, dilanjutkan dengan CPU";
+/// F-02: GPU gagal setelah sebagian potongan jadi. Tidak pindah ke CPU tanpa persetujuan.
+pub const GPU_STOPPED: &str = "Encoder GPU gagal di tengah render";
+
+/// Folder kerja ini berisi potongan dari encoder GPU.
+fn made_by_gpu(work: &Path) -> bool {
+    fs::read_to_string(work.join("plan.json")).ok().and_then(|t| serde_json::from_str::<Fixed>(&t).ok()).is_some_and(|f| f.gpu || hardware(&f.encoder))
+}
 
 /// Tangkap `n` frame dan encode bersamaan, seperti satu potongan render.
 fn pipe(w: &mut Worker, st: &Settings, encoder: &str, from: u64, n: u64, out: &Path, stop: &(dyn Fn() -> bool + Sync)) -> Result<(), String> {
@@ -404,6 +415,14 @@ fn on_cpu(local: &Local, st: &Settings, work: &Path, ctl: &Arc<Control>, progres
 pub fn render(local: &Local, raw: &Settings, work: &Path, ctl: &Arc<Control>, progress: &(dyn Fn(Progress) + Sync), cached: Option<Plan>) -> Result<Option<Output>, String> {
     let entered = Instant::now();
     let st = normalize(raw)?;
+    // Pengguna memilih CPU setelah GPU gagal: potongan GPU disimpan sampai hasil CPU lolos pemeriksaan.
+    if !st.gpu && made_by_gpu(work) {
+        let out = render(local, raw, &work.join("cpu"), ctl, progress, cached)?;
+        if out.is_some() { let _ = fs::remove_dir_all(work); }
+        return Ok(out.map(|mut o| { o.info = format!("{GPU_FALLBACK} · {}", o.info); o }));
+    }
+    // Hanya untuk pengujian: anggap encodernya GPU, lalu gagalkan mulai frame tertentu.
+    let gpu_fail_at: Option<u64> = std::env::var("SM_GPU_FAIL_AT").ok().and_then(|v| v.parse().ok()).filter(|_| st.gpu);
     let (start, total) = frame_range(&st);
     let (codec, ext) = format_of(&st.format)?;
     let seg_ext = if codec == "ffv1" { "mkv" } else { ext };
@@ -423,7 +442,7 @@ pub fn render(local: &Local, raw: &Settings, work: &Path, ctl: &Arc<Control>, pr
             if ctl.stop() { return Ok(None); }
             let free = free_space(Path::new(&st.out_dir)).unwrap_or(u64::MAX) as f64;
             if let Some(message) = disk_error(p.disk, free) { return Err(message); }
-            let f = Fixed { encoder: p.encoder, sequential: p.sequential, workers: p.workers, stages: format!("{} · GPU gambar: {}", p.stages, p.gpu_renderer), segment: (st.fps * 2.0).round().max(1.0) as u64, samples: p.samples };
+            let f = Fixed { gpu: hardware(&p.encoder) || gpu_fail_at.is_some(), encoder: p.encoder, sequential: p.sequential, workers: p.workers, stages: format!("{} · GPU gambar: {}", p.stages, p.gpu_renderer), segment: (st.fps * 2.0).round().max(1.0) as u64, samples: p.samples };
             fs::write(&fixed_file, serde_json::to_string(&f).unwrap()).map_err(|e| e.to_string())?;
             f
         }
@@ -471,6 +490,7 @@ pub fn render(local: &Local, raw: &Settings, work: &Path, ctl: &Arc<Control>, pr
                             for f in from..from + n {
                                 if ctl.stop() || failed.load(Ordering::SeqCst) { return Ok(true); }
                                 if attempt < fail_times() && i == fail_segment() && f > from { return Err("Kegagalan buatan untuk pengujian".into()); }
+                                if gpu_fail_at.is_some_and(|n| f >= n) { return Err("FFmpeg gagal: kegagalan GPU buatan".into()); }
                                 for k in 0..st.subframes { if tx.send(w.frame(time_of(&st, f, k))?).is_err() { return Ok(false); } }
                                 *at = f + 1;
                                 counted += 1;
@@ -509,11 +529,13 @@ pub fn render(local: &Local, raw: &Settings, work: &Path, ctl: &Arc<Control>, pr
     });
     local.drop_doc(&id);
     if let Err(e) = outcome {
-        // Encoder GPU gagal: pindah ke CPU. Potongan GPU dibuat ulang agar parameternya seragam.
-        if st.gpu && e.starts_with("FFmpeg") && (fixed.encoder.contains("_nvenc") || fixed.encoder.contains("_amf") || fixed.encoder.contains("_qsv")) {
-            return on_cpu(local, &st, work, ctl, progress);
-        }
         let saved = (0..count).filter(|i| seg_path(*i).exists()).count();
+        if st.gpu && e.starts_with("FFmpeg") && (fixed.gpu || hardware(&fixed.encoder)) {
+            // Belum ada potongan jadi: pindah ke CPU tidak menghilangkan apa pun.
+            if saved == 0 { return on_cpu(local, &st, work, ctl, progress); }
+            // Potongan GPU dan CPU tidak boleh digabung, jadi pindah ke CPU berarti mulai dari awal: minta persetujuan.
+            return Err(format!("{GPU_STOPPED}: {saved} dari {count} potongan sudah disimpan. Pilih coba GPU lagi, pakai CPU, atau batal.\n{e}"));
+        }
         return Err(format!("{e}\n{saved} dari {count} potongan sudah disimpan; Coba lagi melanjutkan dari situ."));
     }
     if (0..count).any(|i| !seg_path(i).exists()) { return Ok(None); }

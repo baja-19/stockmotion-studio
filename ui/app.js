@@ -232,8 +232,8 @@ $('estimate').onclick = () => { remember(); return runEstimate(); };
 $('loop').onclick = () => busy('Mengecek loop…', async () => { const c = await call('loop_check', { settings: settings() }); loopResult = c; adobe(); say(c < 0.5 ? `Loop mulus (piksel berbeda ${c.toFixed(2)}%)` : `Loop belum mulus: ${c.toFixed(1)}% piksel berbeda`, c < 0.5 ? '' : 'warn'); });
 $('render').onclick = async () => { if (reason) return toast(reason, 'warn'); try { remember(); if (editing) { await call('job_update', { id: editing, settings: settings() }); stopEditing(); await jobs(); return; } await call('enqueue', { settings: settings() }); if (!planned) say('Masuk antrean. Estimasi muncul setelah kalibrasi singkat.'); await jobs(); } catch (e) { say(String(e), 'err'); } };
 
-const STATUS = { antre: 'Antre', kalibrasi: 'Kalibrasi', render: 'Render', jeda: 'Dijeda', gabung: 'Gabung & verifikasi', gagal: 'Gagal', selesai: 'Selesai', batal: 'Dibatalkan' };
-const BUTTONS = { atas: ['⤒', 'Prioritaskan'], naik: ['↑', 'Naikkan'], turun: ['↓', 'Turunkan'], ubah: ['Ubah'], jeda: ['Jeda'], lanjut: ['Lanjut'], batal: ['Batal'], coba: ['Coba lagi'], log: ['Salin log'], buka: ['Buka folder'], aset: ['Lihat aset'], hapus: ['Hapus'] };
+const STATUS = { antre: 'Antre', kalibrasi: 'Kalibrasi', render: 'Render', jeda: 'Dijeda', tanya: 'Menunggu persetujuan', gabung: 'Gabung & verifikasi', gagal: 'Gagal', selesai: 'Selesai', batal: 'Dibatalkan' };
+const BUTTONS = { atas: ['⤒', 'Prioritaskan'], naik: ['↑', 'Naikkan'], turun: ['↓', 'Turunkan'], ubah: ['Ubah'], jeda: ['Jeda'], lanjut: ['Lanjut'], gpu: ['Coba GPU lagi', 'Lanjut dari potongan yang tersimpan'], cpu: ['Pakai CPU', 'Render ulang dari awal dengan CPU. Potongan GPU disimpan sampai hasilnya jadi'], batal: ['Batal'], coba: ['Coba lagi'], log: ['Salin log'], buka: ['Buka folder'], aset: ['Lihat aset'], hapus: ['Hapus'] };
 let rendering = false, diskFree = 0;
 async function jobAction(job, action) {
   if (action === 'atas' || action === 'naik' || action === 'turun') await call('job_move', { id: job.id, how: action === 'atas' ? 'puncak' : action });

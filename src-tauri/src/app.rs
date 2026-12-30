@@ -89,6 +89,11 @@ fn worker_loop(app: Arc<App>, handle: AppHandle, rx: std::sync::mpsc::Receiver<(
                 }
                 Ok(None) if ctl.cancel.load(Ordering::SeqCst) => { let _ = std::fs::remove_dir_all(app.data.join("work").join(id.to_string())); app.db.set_job(id, "batal", ""); }
                 Ok(None) => app.db.set_job(id, "jeda", ""),
+                Err(e) if e.starts_with(engine::GPU_STOPPED) => {
+                    crate::studio::log(&app.data, &format!("job {id}"), &e);
+                    app.db.set_job(id, "tanya", &e);
+                    let _ = handle.emit("notice", "Encoder GPU gagal di tengah render. Pilih tindakan di antrean.");
+                }
                 Err(e) => { let e = if e.trim().is_empty() { "Gagal tanpa keterangan dari sistem".to_string() } else { e }; crate::studio::log(&app.data, &format!("job {id}"), &e); app.db.set_job(id, "gagal", &e) }
             }
             app.controls.lock().unwrap().remove(&id);
@@ -189,7 +194,11 @@ fn control(app: S, id: i64, action: String) {
         ("batal", Some(c)) => c.cancel.store(true, Ordering::SeqCst),
         ("jeda", None) => app.db.set_job(id, "jeda", ""),
         ("batal", None) => { let _ = std::fs::remove_dir_all(app.data.join("work").join(id.to_string())); app.db.set_job(id, "batal", ""); }
-        ("lanjut", None) => { app.db.set_job(id, "antre", ""); let _ = app.wake.send(()); }
+        ("lanjut" | "gpu", None) => { app.db.set_job(id, "antre", ""); let _ = app.wake.send(()); }
+        ("cpu", None) => match app.db.job_use_cpu(id) {
+            Ok(()) => { app.db.set_job(id, "antre", ""); let _ = app.wake.send(()); }
+            Err(e) => crate::studio::log(&app.data, &format!("job {id}"), &e),
+        },
         ("hapus", None) => { let _ = std::fs::remove_dir_all(app.data.join("work").join(id.to_string())); app.db.delete_job(id); }
         _ => {}
     }
