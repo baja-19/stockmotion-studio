@@ -1,0 +1,31 @@
+name: Auto Release
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download Project
+        uses: actions/checkout@v4
+
+      - name: Buat ZIP Project
+        run: |
+          zip -r project.zip . -x ".git/*" ".github/*"
+
+      - name: Buat Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v1.0.${{ github.run_number }}" \
+            project.zip \
+            --title "Update v1.0.${{ github.run_number }}" \
+            --notes "Update project terbaru" \
+            --target "${{ github.sha }}"
