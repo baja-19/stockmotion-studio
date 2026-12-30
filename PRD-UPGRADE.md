@@ -12,10 +12,12 @@ Anda software engineer senior Rust, Tauri 2, FFmpeg, UI/UX, dan QA Windows. Lanj
 Baca dulu: CLAUDE.md, BACA-DULU.md, dan seluruh PRD-UPGRADE.md (terutama bagian 11).
 
 Urutan kerja:
-1. git pull. Jalankan semua tes (cargo test --release di src-tauri, lalu node tes/*.test.js) dan catat keadaan awal.
-2. P0: F-02, F-03, lalu F-01.
-3. Jalankan UJI-BASELINE.bat dan catat angka sebelum dan sesudah.
-4. Lanjut performa, F-04, F-05 (P1), lalu F-06 dan P2.
+1. git pull. Jalankan semua tes (cargo test --release di src-tauri, lalu node untuk tiap berkas di folder tes) dan catat keadaan awal.
+2. PALING DULU: kerjakan R-01 sampai R-04 (bagian 13), lalu terbitkan rilis v0.9.2 dari keadaan sekarang. Pekerjaan belum selesai sampai rilis itu muncul di halaman Releases dengan tanda Latest dan berkas ZIP-nya.
+3. P0: F-02, F-03, lalu F-01.
+4. Jalankan UJI-BASELINE.bat dan catat angka sebelum dan sesudah.
+5. Lanjut performa, F-04, F-05 (P1), lalu P2.
+6. Tiap kali sekumpulan perubahan aplikasi lulus tes, terbitkan rilis baru menurut bagian 13.
 
 Untuk tiap item:
 - Tulis penyebab, perubahan, tes, serta angka sebelum dan sesudah.
@@ -40,13 +42,13 @@ Mesin render 0.9.1 berjalan di laptop ini, termasuk 60 detik 4K60. Build dan tes
 | `cargo build --release` | Lulus (26 menit 19 detik) |
 | `cargo test --release` | 36/36 lulus |
 | Tes render (`tes/render.test.js`) | 6/6 lulus |
-| Tes antarmuka (`tes/ui.test.js`, di peramban uji) | 17/17 lulus |
+| Tes antarmuka (`tes/ui.test.js`, di peramban uji) | 18/18 lulus |
 | Tes parameter dan kontras | Lulus |
 | Uji laptop bawaan (encoder AMD, cadangan CPU, Recycle Bin) | Semua lulus |
 | Jeda, proses ditutup, lanjut (tingkat mesin) | Lulus, tanpa frame hilang atau ganda |
 | Jeda, tutup, lanjut lewat jendela aplikasi | Belum diuji |
 
-Angka di atas diukur pada commit pertama repo (`9d5af80`). Sesudahnya ditambahkan perbaikan estimasi video pendek (lihat bagian 11, M-01), sehingga jumlah `cargo test` menjadi 37. Berkas tes antarmuka menghasilkan 18 tes, bukan 17, jadi angka itu perlu dicek ulang.
+Angka di atas diukur pada commit pertama repo (`9d5af80`). Sesudahnya ditambahkan perbaikan estimasi video pendek (lihat bagian 11, M-01), sehingga jumlah `cargo test` menjadi 37. Tes antarmuka yang benar adalah 18/18 lulus di laptop; angka 17 di tabel berasal dari log yang dibaca sebelum tes selesai.
 
 ### Baseline
 
@@ -77,6 +79,8 @@ Sumber: https://helpx.adobe.com/stock/contributor/submit-your-content/submit-vid
 | M-06 | P1 | Unduhan FFmpeg tanpa verifikasi checksum | `ambil-ffmpeg.ps1` |
 | M-07 | P1 | Tes antarmuka butuh `playwright` yang tidak tersedia bersama proyek | `node tes\ui.test.js` gagal "Cannot find module" sebelum dipasang |
 | M-08 | P2 | Judul halaman masih "StockMotion Studio 5" | `ui/index.html` |
+| M-09 | P0 | Versi terbaru tidak bisa dikenali: tidak ada tag atau rilis, dan versi tetap 0.9.1 walau kode sudah berubah | Halaman repo, commit `c55c5fa` |
+| M-10 | P1 | Judul jendela masih "StockMotion Studio 2" | `src-tauri/tauri.conf.json` |
 
 Pembanding M-05: GPU lebih cepat (54,6 detik vs 92,8 detik).
 
@@ -195,3 +199,30 @@ Baris bertanda **Dugaan** belum dibuktikan. Ukur dulu sebelum mengubah.
 | F-06 judul | Belum | | |
 | Performa (bagian 5) | Belum | | |
 | UI/UX dan fitur P2 (bagian 6, 7) | Belum | | |
+| Rilis (bagian 13) | Belum | | |
+
+## 13. Rilis GitHub
+
+Tujuan: halaman Releases selalu menunjukkan versi terbaru, dan berkasnya bisa langsung dijalankan.
+
+| ID | Pekerjaan | Kriteria lulus |
+|---|---|---|
+| R-01 | Naikkan versi ke 0.9.2 di `tauri.conf.json`, `Cargo.toml`, `Cargo.lock`, dan `BACA-DULU.md` | Laporan uji menampilkan 0.9.2 |
+| R-02 | Judul jendela dan judul halaman memakai "StockMotion Studio" dengan versi yang sama (menggantikan F-06) | Tidak ada lagi "Studio 2" atau "Studio 5" |
+| R-03 | Buat `CHANGELOG.md`: perubahan, hasil uji, dan yang belum diuji per versi | Ada bagian 0.9.2 |
+| R-04 | Buat `.github/workflows/release.yml` di runner Windows | Lihat aturan di bawah |
+
+Aturan alur rilis (R-04):
+- Jalan saat push ke `main`. Versi dibaca dari `tauri.conf.json`. Bila tag `v<versi>` sudah ada, tidak membuat rilis.
+- Jalankan `cargo test --release`, tes render, parameter, dan kontras. Bila ada yang gagal, rilis batal.
+- Build `--release --locked`, salin hasilnya ke `bin\StockMotion.exe` (beserta DLL yang diperlukan).
+- ZIP bernama `StockMotion-Studio-v<versi>-windows-x64.zip`, berisi `bin`, semua `.bat`, `ambil-ffmpeg.ps1`, `contoh`, dan `BACA-DULU.md`, ditambah berkas SHA-256.
+- FFmpeg tidak dimasukkan; `JALANKAN.bat` mengunduhnya saat pertama dipakai.
+- Terbitkan dengan `gh release create` memakai `GITHUB_TOKEN` (izin `contents: write`), tandai Latest, catatan diambil dari `CHANGELOG.md`.
+- Jangan pakai tanda pre-release, karena rilis seperti itu tidak mendapat label Latest. Tulis status uji di catatan rilis.
+
+Penomoran: perbaikan menaikkan angka terakhir (0.9.3, 0.9.4). Versi 1.0.0 hanya setelah semua P0 selesai dan jendela aplikasi diuji manual di Windows. Rilis yang sudah terbit tidak ditimpa. Perubahan dokumen saja tidak perlu rilis.
+
+Catatan rilis wajib menyebut bahwa berkas tidak ditandatangani, dan membedakan "diuji di runner GitHub" dari "diuji di laptop".
+
+Selesai bila: rilis v0.9.2 bertanda Latest, ZIP bisa diunduh, diekstrak ke folder baru, dan dibuka dengan `JALANKAN.bat`. Langkah terakhir ini dicoba oleh pengguna.
