@@ -66,4 +66,11 @@ Semua fitur baru 0.9.4 di Windows, video 60 detik sejak 0.9.2, kegagalan GPU asl
 ## 6. Status
 
 v0.9.5 sudah diterbitkan oleh sesi lain dengan F-03 saja. Item lain menyusul di v0.9.6; A1-A4 pindah ke v0.9.7.
-B-01 selesai (`3200da3`).
+
+| ID | Status | Diuji di |
+|---|---|---|
+| B-01 | Selesai (`3200da3`) | |
+| T-01 | **Belum**, perlu laptop Windows | |
+| F-03 | Selesai (v0.9.5) | Linux |
+| F-01 | Sebagian (v0.9.6): target tercapai pada klip 10 detik di Linux; laptop dan 60 detik belum diukur | Linux |
+| F-09, F-04, F-07, F-05, F-08 | Selesai (v0.9.6) | Linux dan runner GitHub |

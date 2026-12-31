@@ -1,5 +1,5 @@
 > Disimpan 31 Des 2026. PRD yang berlaku sekarang: `../PRD-UPGRADE.md`. Nomor versi di bagian 10 sudah diselaraskan:
-> 0.9.3 = F-02 (terbit); 0.9.4 = R1-R3 (terbit); 0.9.5 = perbaikan di PRD-UPGRADE.md; A1-A4 pindah ke 0.9.6.
+> 0.9.3 = F-02 (terbit); 0.9.4 = R1-R3 (terbit); 0.9.5 = F-03 (terbit); 0.9.6 = sisa PRD-UPGRADE.md; A1-A4 pindah ke 0.9.7.
 > Tahap 0.10.0 dan sesudahnya tidak berubah. Syarat "render nyata di laptop" untuk R1-R3 menjadi T-01.
 
 # PRD StockMotion Studio 0.9.3 sampai 0.12 (versi rinci)
@@ -222,7 +222,7 @@ Mesin usulan: VTracer (Rust). Cek lisensinya.
 | Versi | Isi | Syarat rilis |
 |---|---|---|
 | 0.9.3 (F-02), 0.9.4 (R1–R3) | F-02, R1–R3, hapus `.github/workflows/.github/` | Tes lulus, render nyata di laptop |
-| 0.9.6 | A1–A4 | Uji hapus dan pulihkan |
+| 0.9.7 | A1–A4 | Uji hapus dan pulihkan |
 | 0.10.0 | S1–S5 | Tabel performa |
 | 0.11.0 | U1–U3 | Uji keyboard |
 | 0.12.0 | G1, V | Contoh hasil diperiksa |

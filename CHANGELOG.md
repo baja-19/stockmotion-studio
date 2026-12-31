@@ -1,5 +1,23 @@
 # Catatan perubahan
 
+## 0.9.6 (31 Desember 2026)
+
+### Perubahan
+- Perkiraan sisa waktu lebih dekat ke waktu nyata, dan dikoreksi dari laju render sebelum potongan pertama selesai (F-01).
+- Preset Adobe dengan ProRes 422 HQ di atas perkiraan 3,9 GB memberi peringatan sebelum render, dengan pilihan batal (F-09).
+- Unduhan FFmpeg diperiksa SHA-256; yang tidak cocok ditolak (F-04).
+- ZIP rilis tidak lagi berisi skrip build (F-07).
+- Pilihan "Bukan video loop" untuk klip cerita (F-08).
+- Versi Playwright dikunci dan tes antarmuka ikut alur rilis (F-05).
+
+### Hasil uji (Linux, 2 inti, tanpa GPU, encoder CPU)
+- cargo test 44/44, tes render 11/11, tes antarmuka 25/25, parameter dan kontras lulus.
+- Perkiraan waktu pada klip 10 detik (1080p30, 1080p60, 4K60): selisih awal 1-10% dan di progres 10% 1-8%. Sebelumnya 29-54%.
+
+### Belum diuji
+- Windows dan laptop uji (T-01). Angka perkiraan waktu belum diukur di sana, dan koreksinya dicocokkan untuk encoder CPU, bukan AMD.
+- Klip 60 detik untuk perkiraan waktu.
+
 ## 0.9.5 (31 Desember 2026)
 
 ### Perubahan
