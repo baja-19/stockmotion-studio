@@ -85,6 +85,10 @@ jobs:
           if (-not $ditolak) { throw 'Berkas dengan checksum salah tidak ditolak' }
           if (Test-Path "$env:RUNNER_TEMP\f04\bin\ffmpeg.exe") { throw 'ffmpeg.exe tetap dibuat' }
 
+      - name: W-02 unduhan putus, retry, checksum, dan cache
+        if: steps.versi.outputs.buat == 'true'
+        run: node tes/ffmpeg-download.test.js
+
       - name: Unduh FFmpeg untuk tes
         if: steps.versi.outputs.buat == 'true'
         shell: pwsh

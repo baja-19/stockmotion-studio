@@ -8,7 +8,8 @@
 
 ### Hasil uji (laptop Windows 11, 2 inti, GPU AMD)
 - cargo test 44/44, tes render 12/12 (termasuk tes W-04), tes antarmuka 25/25, parameter dan kontras lulus.
-- Unduhan FFmpeg: unduh baru, pakai cache, cache rusak diunduh ulang, checksum salah ditolak.
+- W-02: `node tes/ffmpeg-download.test.js` lulus 4/4 di Windows PowerShell 5.1; koneksi diputus pada server uji, tiga percobaan gagal dibersihkan, eksekusi berikutnya pulih, folder aplikasi baru memakai cache, dan checksum salah ditolak.
+- Unduhan nyata FFmpeg/FFprobe b6.1.1 dari GitHub lulus checksum; total gzip 59.1 MB. Kedua executable berhasil diekstrak dan menampilkan versi 6.1.1.
 
 ### Belum diuji
 - Internet yang benar-benar putus di tengah unduhan.
