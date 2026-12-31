@@ -18,7 +18,7 @@ Perubahan tiap versi ada di `CHANGELOG.md`.
 K-05 hanya menghapus lalu memulihkan file kecil yang dibuat uji itu sendiri.
 
 ## Status
-PRD yang berlaku: **`PRD-UPGRADE.md`** (berisi prompt untuk AI, daftar masalah, dan status).
+PRD yang berlaku: **`docs/PRD-Windows.md`** (prioritas kelancaran Windows). `PRD-UPGRADE.md` tetap disimpan sebagai rencana fitur lama; A1-A4, templat, upscale, dan Colab ditunda sampai gerbang Windows terpenuhi.
 
 Laporan uji laptop 30 Des 2026 (commit `9d5af80`): build native dan tes otomatis lulus, 60 detik 4K60 selesai,
 uji AMD, cadangan CPU, dan Recycle Bin lulus. Jendela aplikasi asli belum diuji dengan tangan.
