@@ -18,10 +18,12 @@ pub struct Settings {
     pub alpha: bool, pub mode: String, pub fast: bool, pub range_from: f64, pub range_to: f64, pub workers: u32, pub speed: f64,
     /// Folder proyek multi-berkas (kosong bila hanya satu berkas).
     pub project_dir: String,
+    /// Klip cerita: awal dan akhir sengaja berbeda, jadi sambungan loop tidak dinilai.
+    pub not_loop: bool,
 }
 impl Default for Settings {
     fn default() -> Self { Settings { code: String::new(), name: "video".into(), out_dir: ".".into(), width: 1920, height: 1080, fps: 30.0, duration: 10.0, seed: 1,
-        format: "mp4-h264".into(), preset: "bebas".into(), gpu: true, supersample: false, subframes: 1, dither: false, ai_code: true, alpha: false, mode: "seimbang".into(), fast: true, range_from: 0.0, range_to: 0.0, workers: 0, speed: 1.0, project_dir: String::new() } }
+        format: "mp4-h264".into(), preset: "bebas".into(), gpu: true, supersample: false, subframes: 1, dither: false, ai_code: true, alpha: false, mode: "seimbang".into(), fast: true, range_from: 0.0, range_to: 0.0, workers: 0, speed: 1.0, project_dir: String::new(), not_loop: false } }
 }
 
 /// (wadah, codec, ekstensi)

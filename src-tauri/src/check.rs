@@ -21,6 +21,8 @@ pub struct Facts {
     pub expected: Option<u64>,
     /// None = asal kode tidak tercatat (file impor).
     pub ai: Option<bool>,
+    /// Pengguna menandai video ini bukan video loop.
+    pub not_loop: bool,
 }
 
 const RATES: [f64; 8] = [23.98, 24.0, 25.0, 29.97, 30.0, 50.0, 59.94, 60.0];
@@ -46,7 +48,8 @@ pub fn judge(f: &Facts, q: &Report) -> Verdict {
     let (want, slack) = match f.expected { Some(n) => (n, 0), None => ((f.seconds * f.fps).round() as u64, 1) };
     add("Jumlah frame", f.frames > 0 && f.frames.abs_diff(want) <= slack, State::Gagal, format!("{} dari {want}", f.frames));
     // Loop mulus: lompatan dari frame akhir ke awal tidak jauh lebih besar daripada gerak antar frame biasa.
-    add("Sambungan loop", q.seam <= (q.step * 3.0).max(2.0), State::Peringatan, format!("selisih awal-akhir {:.1} (gerak biasa {:.1})", q.seam, q.step));
+    add("Sambungan loop", f.not_loop || q.seam <= (q.step * 3.0).max(2.0), State::Peringatan,
+        if f.not_loop { "tidak dinilai: bukan video loop".into() } else { format!("selisih awal-akhir {:.1} (gerak biasa {:.1})", q.seam, q.step) });
     let clean = q.black.is_empty() && q.frozen.is_empty() && q.flashes.is_empty() && q.duplicates == 0;
     add("Frame hitam, beku, kilatan", clean, State::Peringatan, if clean { "tidak terdeteksi".into() } else { q.warnings.join("; ") });
     add("Label AI", f.ai.is_some(), State::Peringatan, match f.ai { Some(true) => "tercatat: kode dibuat AI, centang label AI di portal".into(), Some(false) => "tercatat: bukan buatan AI".into(), None => "belum tercatat untuk file ini".into() });
@@ -89,7 +92,7 @@ pub fn actions(status: &str) -> &'static [&'static str] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn good() -> Facts { Facts { ext: "mp4".into(), codec: "h264".into(), width: 3840, height: 2160, fps: 60.0, seconds: 10.0, bytes: 1_000_000, frames: 600, expected: Some(600), ai: Some(true) } }
+    fn good() -> Facts { Facts { ext: "mp4".into(), codec: "h264".into(), width: 3840, height: 2160, fps: 60.0, seconds: 10.0, bytes: 1_000_000, frames: 600, expected: Some(600), ai: Some(true), not_loop: false } }
     #[test]
     fn f02_job_menunggu_persetujuan_punya_tiga_pilihan() { assert_eq!(actions("tanya"), ["gpu", "cpu", "batal"]); }
     fn state(f: Facts, q: Report, name: &str) -> State { judge(&f, &q).items.iter().find(|i| i.name == name).unwrap().state }
@@ -116,6 +119,10 @@ mod tests {
     #[test] fn jumlah_frame_harus_tepat() {
         assert_eq!(state(with(|f| f.frames = 599), Report::default(), "Jumlah frame"), State::Gagal);
         assert_eq!(state(with(|f| { f.frames = 599; f.expected = None; }), Report::default(), "Jumlah frame"), State::Lulus);
+    }
+    #[test] fn bukan_video_loop_tidak_diperingatkan() {
+        let jump = Report { seam: 40.0, step: 1.0, ..Default::default() };
+        assert_eq!(state(with(|f| f.not_loop = true), jump, "Sambungan loop"), State::Lulus);
     }
     #[test] fn peringatan_isi_dan_label() {
         let jump = Report { seam: 40.0, step: 1.0, ..Default::default() };

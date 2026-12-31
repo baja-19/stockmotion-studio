@@ -130,6 +130,17 @@ const ok = (cond, message) => { if (!cond) throw new Error(message); };
     ok(await page.textContent('#render') !== 'Menambahkan…', 'label tidak kembali');
   });
 
+  await test('F-08 bukan video loop: dikirim bersama job dan baris loop disembunyikan', async () => {
+    await page.evaluate(() => { const p = document.getElementById('preset'); p.value = 'adobe'; p.dispatchEvent(new Event('change')); });
+    ok((await page.textContent('#adobe')).includes('Loop mulus'), 'baris loop tidak ada');
+    await page.check('#notLoop');
+    ok(!(await page.textContent('#adobe')).includes('Loop mulus'), 'baris loop masih ada');
+    await page.waitForSelector('#render:enabled');
+    await page.evaluate(() => { window.__state.calls.length = 0; });
+    await page.click('#render'); await page.waitForTimeout(700);
+    ok((await calls(page, 'enqueue'))[0].settings.notLoop === true, 'pilihan tidak terkirim');
+  });
+
   await test('F-09 ProRes di atas 3,9 GB: diperingatkan sebelum render dan bisa dibatalkan', async () => {
     const pick = (id, v) => page.evaluate(([i, x]) => { const e = document.getElementById(i); e.value = x; e.dispatchEvent(new Event('change')); }, [id, v]);
     await pick('preset', 'adobe'); await pick('format', 'mov-prores422'); await pick('duration', '60');

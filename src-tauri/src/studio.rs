@@ -311,6 +311,8 @@ pub fn inspect_asset(app: &App, id: i64, path: &Path, st: Option<&Settings>) -> 
         let recorded: Option<bool> = app.db.with(|c| c.query_row("SELECT ai, settings<>'' FROM assets WHERE id=?", [id], |r| Ok((r.get::<_, bool>(0)?, r.get::<_, bool>(1)?)))).ok().and_then(|(ai, known)| known.then_some(ai));
         facts.ai = recorded;
         facts.expected = st.map(|s| engine::frame_range(s).1);
+        // Saat diperiksa ulang dari tab Aset, pilihannya dibaca dari pengaturan yang tersimpan.
+        facts.not_loop = st.map(|s| s.not_loop).unwrap_or_else(|| app.db.asset_field(id, "settings").ok().and_then(|t| serde_json::from_str::<Settings>(&t).ok()).is_some_and(|s| s.not_loop));
         crate::check::judge(&facts, &report)
     });
     let text = if warnings.is_empty() { "Tidak ada temuan otomatis.".to_string() } else { warnings.join("\n") };

@@ -39,8 +39,8 @@ Object.keys(SIZES).forEach((k) => $('size').add(new Option(k)));
 Object.entries(FORMATS).forEach(([v, l]) => $('format').add(new Option(l, v)));
 Object.keys(TEMPLATES).forEach((k) => $('template').add(new Option(k)));
 
-const NUM = ['duration', 'fps', 'seed', 'subframes', 'rangeFrom', 'rangeTo', 'speed'], TEXT = ['name', 'preset', 'size', 'ratio', 'format', 'mode'], CHECK = ['gpu', 'fast', 'supersample', 'dither', 'alpha', 'aiCode'];
-let st = { code: TEMPLATES['Gelombang (loop)'], name: 'gelombang', preset: 'bebas', size: '1080p', ratio: '16:9', fps: 30, duration: 10, seed: 1, format: 'mp4-h264', mode: 'seimbang', subframes: 1, rangeFrom: 0, rangeTo: 0, gpu: true, fast: true, supersample: false, dither: false, alpha: false, aiCode: true, outDir: '', speed: 1, projectDir: '' };
+const NUM = ['duration', 'fps', 'seed', 'subframes', 'rangeFrom', 'rangeTo', 'speed'], TEXT = ['name', 'preset', 'size', 'ratio', 'format', 'mode'], CHECK = ['gpu', 'fast', 'supersample', 'dither', 'alpha', 'aiCode', 'notLoop'];
+let st = { code: TEMPLATES['Gelombang (loop)'], name: 'gelombang', preset: 'bebas', size: '1080p', ratio: '16:9', fps: 30, duration: 10, seed: 1, format: 'mp4-h264', mode: 'seimbang', subframes: 1, rangeFrom: 0, rangeTo: 0, gpu: true, fast: true, supersample: false, dither: false, alpha: false, aiCode: true, notLoop: false, outDir: '', speed: 1, projectDir: '' };
 let previewScale = 1, awaiting = 0, costs = [];
 const codeOf = {};
 let url = '', t = 0, playing = false, timer, lastProgress = {};
@@ -190,7 +190,7 @@ function adobe() {
     ['Resolusi', long <= 4096 && short >= 1080],
     ['FPS', [23.98, 24, 25, 29.97, 30, 50, 59.94, 60].includes(s.fps)],
     ['Durasi 5–60 dtk', s.duration >= 5 && s.duration <= 60 && !(s.rangeTo > s.rangeFrom)],
-    ['Loop mulus', loopResult === null ? null : loopResult < 0.5],
+    ...(s.notLoop ? [] : [['Loop mulus', loopResult === null ? null : loopResult < 0.5]]),
   ];
   $('adobe').hidden = s.preset !== 'adobe';
   $('adobe').replaceChildren(el('b', { textContent: 'Cek Adobe:' }), ...rows.map(([name, ok]) => el('span', { className: ok === false ? 'bad' : ok ? 'good' : 'warn', textContent: `${ok === false ? '✗' : ok ? '✓' : '?'} ${name}` })),
