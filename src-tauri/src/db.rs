@@ -8,7 +8,9 @@ pub struct Db(Mutex<Connection>);
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
-pub struct Job { pub id: i64, pub name: String, pub status: String, pub message: String, pub output: String, pub actions: Vec<&'static str> }
+pub struct Job { pub id: i64, pub name: String, pub status: String, pub message: String, pub output: String, pub actions: Vec<&'static str>,
+    /// Kualitas hasil masih diperiksa di latar (diisi aplikasi, tidak disimpan).
+    pub checking: bool }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -53,7 +55,7 @@ impl Db {
     pub fn jobs(&self) -> Result<Vec<Job>, String> {
         let c = self.0.lock().unwrap();
         let mut q = e(c.prepare("SELECT id,name,status,message,output FROM jobs ORDER BY pos, id"))?;
-        let rows = e(q.query_map([], |r| { let status: String = r.get(2)?; let actions = crate::check::actions(&status).to_vec(); Ok(Job { id: r.get(0)?, name: r.get(1)?, status, message: r.get(3)?, output: r.get(4)?, actions }) }))?;
+        let rows = e(q.query_map([], |r| { let status: String = r.get(2)?; let actions = crate::check::actions(&status).to_vec(); Ok(Job { id: r.get(0)?, name: r.get(1)?, status, message: r.get(3)?, output: r.get(4)?, actions, checking: false }) }))?;
         e(rows.collect())
     }
     pub fn add_asset(&self, name: &str, path: &str, thumb: &str, info: &str, size: i64, secs: f64, settings: &str, ai: bool) -> Result<(), String> {

@@ -120,6 +120,16 @@ const ok = (cond, message) => { if (!cond) throw new Error(message); };
     ok((await page.textContent('#time')).includes('frame 37'), 'waktu: ' + await page.textContent('#time'));
   });
 
+  await test('R3 tombol Render berubah seketika dan tidak bisa diklik dua kali', async () => {
+    await page.evaluate(() => { window.__state.calls.length = 0; });
+    const seen = await page.evaluate(() => { const b = document.getElementById('render'); const from = performance.now(); b.click(); const r = [b.textContent, b.disabled, performance.now() - from]; b.click(); return r; });
+    ok(seen[0] === 'Menambahkan…' && seen[1] && seen[2] < 300, String(seen));
+    await page.keyboard.press('Control+Enter');
+    await page.waitForSelector('#render:enabled', { timeout: 2000 });
+    ok((await calls(page, 'enqueue')).length === 1, 'masuk antrean ' + (await calls(page, 'enqueue')).length + ' kali');
+    ok(await page.textContent('#render') !== 'Menambahkan…', 'label tidak kembali');
+  });
+
   await page.close(); page = await open();
   const job = (id, status, actions, message = '') => ({ id, name: 'job' + id, status, actions, message, output: '/tmp/hasil/ombak.mp4' });
   await test('S-03 tombol sesuai keadaan job dan perintahnya', async () => {
@@ -141,6 +151,61 @@ const ok = (cond, message) => { if (!cond) throw new Error(message); };
     await page.locator('.job[data-status="selesai"] button', { hasText: 'Lihat aset' }).click();
     ok(await page.isVisible('#aset') && await page.inputValue('#search') === 'ombak.mp4', 'Lihat aset');
     await page.click('.tab[data-tab="studio"]');
+  });
+
+  const moving = (selector) => page.$$eval(selector, (all) => all.filter((x) => x.offsetParent && x.getAnimations().some((a) => a.playState === 'running')).length);
+  const show = (list) => page.evaluate((l) => { window.__state.jobs = l; window.__emit('jobs'); }, list);
+  const report = (id, more) => page.evaluate((x) => window.__emit('progress', x), { id, p: { done: 1548, total: 3600, fps: 12.4, elapsed: 125, eta: 166, workers: 3, encoder: 'hevc_amf', sequential: false, warnings: [], measured: true, ...more } });
+  await test('R3 tiap tahap yang berjalan punya penanda bergerak', async () => {
+    for (const [status, label] of [['antre', 'Menyiapkan'], ['kalibrasi', 'Kalibrasi'], ['render', 'Merender'], ['gabung', 'Gabung & verifikasi'], ['selesai', 'Memeriksa kualitas']]) {
+      await show([{ ...job(21, status, []), checking: status === 'selesai' }]);
+      await page.waitForSelector(`.job[data-status="${status}"] .stage`);
+      ok((await page.textContent('.job .stage')).includes(label), `${status}: ${await page.textContent('.job .stage')}`);
+      ok(await moving('.job .icon.spin') === 1, `${status}: spinner diam`);
+      if (status !== 'selesai') ok(await moving('.job .pbar b') === 1, `${status}: bar diam`);
+    }
+    await show([job(21, 'selesai', [])]);
+    await page.waitForSelector('.job .icon.ok');
+    ok(await moving('.job .icon, .job .pbar b') === 0, 'job selesai masih bergerak');
+  });
+
+  await test('R2 teks sisa waktu di tiap keadaan', async () => {
+    await show([job(22, 'render', [])]);
+    await page.waitForSelector('#eta22');
+    ok(await page.textContent('#eta22') === 'Menghitung sisa waktu…', await page.textContent('#eta22'));
+    await report(22, { done: 0, fps: 0, measured: false, warnings: ['Worker menggambar tanpa GPU (CPU saja).'] });
+    await page.waitForSelector('.job[data-status="render"] small.warn');
+    ok((await page.textContent('#eta22')).includes('±02:46 (perkiraan awal)'), await page.textContent('#eta22'));
+    await report(22, {});
+    const text = await page.textContent('.job');
+    ok(text.includes('Merender · 43%') && text.includes('1548/3600 frame · 12,4 fps · berjalan 02:05 · sisa ±02:30–03:11, selesai sekitar ') && text.includes('H.265 (GPU AMD) · 3 worker'), text);
+    ok((await page.textContent('#qsummary')).includes('Merender 43%'), await page.textContent('#qsummary'));
+    await report(22, { done: 3599, eta: 0 });
+    ok((await page.textContent('#eta22')).includes('sisa ±00:01'), await page.textContent('#eta22'));
+    await show([job(22, 'jeda', ['lanjut'], 'Dijeda di 43%')]);
+    await page.waitForSelector('.job[data-status="jeda"]');
+    ok((await page.textContent('.job .stage')).includes('Dijeda di'), 'tidak ada keterangan jeda');
+  });
+
+  await test('R3 antrean dilipat tetap menampilkan persen; gerak dikurangi tetap terlihat', async () => {
+    await show([job(23, 'render', [])]);
+    await report(23, {});
+    await page.click('#qtoggle');
+    ok(await page.isVisible('#qsummary') && (await page.textContent('#qsummary')).includes('43%'), await page.textContent('#qsummary'));
+    ok(await moving('#qbusy') === 1, 'penanda ringkasan diam');
+    await page.click('#qtoggle');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const names = await page.$$eval('.job .icon.spin, .job .pbar b', (all) => all.map((x) => getComputedStyle(x).animationName));
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    ok(names.length === 2 && names.every((n) => n === 'pulse'), names.join());
+  });
+
+  await test('R1 render berurutan yang ditemukan saat render diteruskan ke pratinjau', async () => {
+    await page.click('#render'); await page.waitForTimeout(700);
+    const id = await page.evaluate(() => window.__state.lastId);
+    await show([job(id, 'render', [])]);
+    await report(id, { sequential: true });
+    await page.waitForFunction(() => sequential === true);
   });
 
   await test('S-04 disk kurang: kebutuhan, ruang tersedia, dan Ganti folder', async () => {

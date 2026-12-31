@@ -5,14 +5,15 @@ use crate::ffmpeg::{self, s};
 use crate::monitor::{Monitor, Sample};
 use crate::server::Local;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use tauri::window::{ProgressBarState, ProgressBarStatus};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 pub struct App {
-    pub local: Local, pub db: Db, pub monitor: Monitor, pub data: PathBuf, pub controls: Mutex<HashMap<i64, Arc<Control>>>, pub heavy: Mutex<()>, pub preview: Mutex<String>, pub wake: std::sync::mpsc::Sender<()>,
+    pub local: Local, pub db: Db, pub monitor: Monitor, pub data: PathBuf, pub controls: Mutex<HashMap<i64, Arc<Control>>>, pub heavy: Mutex<()>, pub preview: Mutex<String>, pub checking: Mutex<HashSet<i64>>, pub wake: std::sync::mpsc::Sender<()>,
     /// Jadwal mulai antrean (milidetik epoch) dan aksi daya sesudahnya. Tidak disimpan ke disk.
     pub start_at: AtomicU64, pub after: Mutex<String>, pub ai_key: Mutex<String>,
 }
@@ -24,12 +25,28 @@ pub async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> +
 
 pub fn now_ms() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0) }
 
-fn run_job(app: &App, handle: &AppHandle, id: i64, json_text: &str, ctl: &Arc<Control>) -> Result<Option<(String, Option<(i64, PathBuf, Settings)>)>, String> {
+enum Taskbar { Idle, Busy, Percent(u64) }
+/// R3: persen di judul jendela dan progres di taskbar Windows.
+fn taskbar(handle: &AppHandle, state: Taskbar) {
+    let Some(w) = handle.get_webview_window("main") else { return };
+    let full = concat!("StockMotion Studio ", env!("CARGO_PKG_VERSION")).to_string();
+    let (title, status, progress) = match state {
+        Taskbar::Idle => (full, ProgressBarStatus::None, None),
+        Taskbar::Busy => (full, ProgressBarStatus::Indeterminate, None),
+        Taskbar::Percent(p) => (format!("{p}% · StockMotion"), ProgressBarStatus::Normal, Some(p)),
+    };
+    let _ = w.set_title(&title);
+    let _ = w.set_progress_bar(ProgressBarState { status: Some(status), progress });
+}
+
+fn run_job(app: &App, handle: &AppHandle, id: i64, json_text: &str, ctl: &Arc<Control>, percent: &AtomicU64) -> Result<Option<(String, Option<(i64, PathBuf, Settings)>)>, String> {
     let st: Settings = serde_json::from_str(json_text).map_err(|e| e.to_string())?;
     let last = Mutex::new(None::<std::time::Instant>);
     let out = engine::render(&app.local, &st, &app.data.join("work").join(id.to_string()), ctl, &|p| {
+        let pct = (p.done * 100 / p.total.max(1)).min(99);
+        percent.store(pct, Ordering::SeqCst);
         let mut l = last.lock().unwrap();
-        if l.is_none_or(|t| t.elapsed().as_millis() >= 1000) || p.done == p.total { *l = Some(std::time::Instant::now()); let _ = handle.emit("progress", json!({"id": id, "p": p})); }
+        if l.is_none_or(|t| t.elapsed().as_millis() >= 1000) || p.done == p.total { *l = Some(std::time::Instant::now()); let _ = handle.emit("progress", json!({"id": id, "p": p})); taskbar(handle, Taskbar::Percent(pct)); }
     }, None)?;
     let Some(o) = out else { return Ok(None) };
     let asset = register(app, &st, &o.path, &o.info, o.seconds, json_text)?;
@@ -62,17 +79,20 @@ fn worker_loop(app: Arc<App>, handle: AppHandle, rx: std::sync::mpsc::Receiver<(
             let _heavy = app.heavy.lock().unwrap_or_else(|e| e.into_inner());
             let Some((id, json_text)) = app.db.next_job() else { break };
             let (a1, h1) = (app.clone(), handle.clone());
-            let ctl = Arc::new(Control { on_stage: Some(Box::new(move |stage| { a1.db.set_job(id, stage, ""); let _ = h1.emit("jobs", ()); })), ..Default::default() });
+            let ctl = Arc::new(Control { on_stage: Some(Box::new(move |stage| { a1.db.set_job(id, stage, ""); if stage != "render" { taskbar(&h1, Taskbar::Busy); } let _ = h1.emit("jobs", ()); })), ..Default::default() });
             app.controls.lock().unwrap().insert(id, ctl.clone());
             app.db.set_job(id, "kalibrasi", "");
+            taskbar(&handle, Taskbar::Busy);
+            let percent = AtomicU64::new(0);
             let _ = handle.emit("jobs", ());
             crate::win::keep_awake(true);
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_job(&app, &handle, id, &json_text, &ctl)))
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_job(&app, &handle, id, &json_text, &ctl, &percent)))
                 .unwrap_or_else(|_| Err("Render berhenti karena galat internal".into()));
             crate::win::keep_awake(false);
             finished = matches!(result, Ok(Some(_)) | Err(_));
             match result {
                 Ok(Some((info, inspect))) => {
+                    if inspect.is_some() { app.checking.lock().unwrap().insert(id); }
                     app.db.set_job(id, "selesai", &info);
                     if info.starts_with(engine::GPU_FALLBACK) { let _ = handle.emit("notice", engine::GPU_FALLBACK); }
                     if let Some((asset, path, st)) = inspect {
@@ -80,12 +100,13 @@ fn worker_loop(app: Arc<App>, handle: AppHandle, rx: std::sync::mpsc::Receiver<(
                         checking.push(std::thread::spawn(move || {
                             let result = crate::studio::inspect_asset(&a2, asset, &path, Some(&st));
                             a2.db.set_job(id, "selesai", &format!("{info}\n{result}"));
+                            a2.checking.lock().unwrap().remove(&id);
                             let _ = h2.emit("jobs", ());
                         }));
                     }
                 }
                 Ok(None) if ctl.cancel.load(Ordering::SeqCst) => { let _ = std::fs::remove_dir_all(app.data.join("work").join(id.to_string())); app.db.set_job(id, "batal", ""); }
-                Ok(None) => app.db.set_job(id, "jeda", ""),
+                Ok(None) => app.db.set_job(id, "jeda", &match percent.load(Ordering::SeqCst) { 0 => String::new(), p => format!("Dijeda di {p}%") }),
                 Err(e) if e.starts_with(engine::GPU_STOPPED) => {
                     crate::studio::log(&app.data, &format!("job {id}"), &e);
                     app.db.set_job(id, "tanya", &e);
@@ -94,6 +115,7 @@ fn worker_loop(app: Arc<App>, handle: AppHandle, rx: std::sync::mpsc::Receiver<(
                 Err(e) => { let e = if e.trim().is_empty() { "Gagal tanpa keterangan dari sistem".to_string() } else { e }; crate::studio::log(&app.data, &format!("job {id}"), &e); app.db.set_job(id, "gagal", &e) }
             }
             app.controls.lock().unwrap().remove(&id);
+            taskbar(&handle, Taskbar::Idle);
             let _ = handle.emit("jobs", ());
         }
         for t in checking { let _ = t.join(); }
@@ -169,7 +191,12 @@ fn enqueue(app: S, settings: Settings) -> Result<i64, String> {
     Ok(id)
 }
 #[tauri::command]
-fn jobs(app: S) -> Result<Vec<Job>, String> { app.db.jobs() }
+fn jobs(app: S) -> Result<Vec<Job>, String> {
+    let mut list = app.db.jobs()?;
+    let checking = app.checking.lock().unwrap();
+    for j in list.iter_mut() { j.checking = checking.contains(&j.id); }
+    Ok(list)
+}
 #[tauri::command]
 fn control(app: S, id: i64, action: String) {
     let running = app.controls.lock().unwrap().get(&id).cloned();
@@ -339,7 +366,7 @@ pub fn run() {
             let data = t.path().app_data_dir()?;
             std::fs::create_dir_all(data.join("thumbs"))?;
             let (wake, rx) = std::sync::mpsc::channel();
-            let app = Arc::new(App { local: Local::start()?, start_at: Default::default(), after: Default::default(), ai_key: Default::default(), db: Db::open(&data.join("stockmotion.db"))?, monitor: Monitor::start(), data, controls: Default::default(), heavy: Mutex::new(()), preview: Default::default(), wake });
+            let app = Arc::new(App { local: Local::start()?, start_at: Default::default(), after: Default::default(), ai_key: Default::default(), db: Db::open(&data.join("stockmotion.db"))?, monitor: Monitor::start(), data, controls: Default::default(), heavy: Mutex::new(()), preview: Default::default(), checking: Default::default(), wake });
             t.manage(app.clone());
             let handle = t.handle().clone();
             std::thread::spawn(move || worker_loop(app, handle, rx));

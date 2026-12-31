@@ -167,7 +167,7 @@ async function validate() {
   const why = hasFfmpeg ? await call('validate', { settings: settings() }) : 'FFmpeg belum terpasang.';
   if (turn !== asked) return;
   reason = why; $('why').textContent = why;
-  $('render').disabled = !!why;
+  $('render').disabled = !!why || adding;
 }
 async function checkFfmpeg() {
   hasFfmpeg = await call('ffmpeg_ok');
@@ -198,12 +198,70 @@ function adobe() {
     el('span', { className: 'warn', textContent: s.aiCode ? 'Centang label AI di portal' : '' }));
 }
 $('loop').onclick = () => busy('Mengecek loop…', async () => { const c = await call('loop_check', { settings: settings() }); loopResult = c; adobe(); say(c < 0.5 ? `Loop mulus (piksel berbeda ${c.toFixed(2)}%)` : `Loop belum mulus: ${c.toFixed(1)}% piksel berbeda`, c < 0.5 ? '' : 'warn'); });
-$('render').onclick = async () => { if (reason) return toast(reason, 'warn'); try { remember(); if (editing) { await call('job_update', { id: editing, settings: settings() }); stopEditing(); await jobs(); return; } await enqueue(); await jobs(); } catch (e) { say(String(e), 'err'); } };
+/* R3: tombol berubah seketika saat diklik, dan tidak bisa diklik dua kali. */
+let adding = false;
+$('render').onclick = async () => {
+  if (adding) return;
+  if (reason) return toast(reason, 'warn');
+  adding = true;
+  const button = $('render'), label = button.textContent, shortest = new Promise((ok) => setTimeout(ok, 500));
+  button.textContent = 'Menambahkan…'; button.disabled = true; button.classList.add('busy');
+  try {
+    remember();
+    if (editing) { await call('job_update', { id: editing, settings: settings() }); stopEditing(); } else await enqueue();
+    await jobs();
+  } catch (e) { say(String(e), 'err'); }
+  await shortest;
+  adding = false; button.classList.remove('busy'); button.textContent = label;
+  validate(); jobs();
+};
 
 /* Kode tiap job diingat, agar pratinjau tahu bila render menemukan animasi yang harus digambar berurutan. */
 async function enqueue() {
   const s = settings(), id = await call('enqueue', { settings: s });
   codeOf[id] = s.code;
+}
+const RUNNING = ['kalibrasi', 'render', 'gabung'];
+let lastList = [];
+const ENCODERS = [[/nvenc/, 'GPU NVIDIA'], [/amf/, 'GPU AMD'], [/qsv/, 'GPU Intel'], [/videotoolbox/, 'GPU Apple']];
+const CODECS = [[/264/, 'H.264'], [/265|hevc/, 'H.265'], [/av1/, 'AV1'], [/vp9/, 'VP9'], [/prores/, 'ProRes'], [/ffv1/, 'Frame antara']];
+const encoderName = (e) => `${CODECS.find(([re]) => re.test(e))?.[1] || e} (${ENCODERS.find(([re]) => re.test(e))?.[1] || 'CPU'})`;
+/* R3: tiap tahap punya penanda yang bergerak; tahap tanpa persen memakai bar berjalan. */
+function indicator(j, p, preparing) {
+  const icon = (kind) => el('i', { className: `icon ${kind}`, textContent: kind === 'ok' ? '✓' : kind === 'alert' ? '!' : '', ariaHidden: 'true' });
+  const stage = (kind, label) => el('div', { className: 'stage' }, icon(kind), el('span', { id: 'stage' + j.id, textContent: label }));
+  const bar = (value) => {
+    const fill = el('b', { id: 'bar' + j.id });
+    const track = el('div', { className: `pbar ${value === null ? 'indeterminate' : ''}` }, fill);
+    track.setAttribute('role', 'progressbar');
+    if (value !== null) { fill.style.width = value + '%'; track.setAttribute('aria-valuenow', value); }
+    if (j.status !== 'render') track.classList.add('still');
+    if (value === null) track.classList.remove('still');
+    return track;
+  };
+  const wait = () => el('small', { id: 'eta' + j.id, textContent: 'Menghitung sisa waktu…' });
+  if (j.status === 'antre') return preparing ? [stage('spin', 'Menyiapkan'), bar(null), wait()] : [];
+  if (j.status === 'kalibrasi') return [stage('spin', 'Kalibrasi'), bar(null), wait()];
+  if (j.status === 'gabung') return [stage('spin', 'Gabung & verifikasi'), bar(null)];
+  if (j.status === 'render') return [stage('spin', p ? `Merender · ${percent(p)}%` : 'Merender'), bar(p ? percent(p) : null),
+    el('small', { id: 'eta' + j.id, textContent: p ? progressText(p) : 'Menghitung sisa waktu…' }),
+    ...(p ? [el('small', { className: 'muted', textContent: `${encoderName(p.encoder)} · ${p.workers} worker` })] : [])];
+  if (j.status === 'jeda') {
+    const at = p ? percent(p) : Number(/^Dijeda di (\d+)%/.exec(j.message)?.[1] ?? NaN);
+    return Number.isNaN(at) ? [] : [stage('pause', `Dijeda di ${at}%`), bar(at)];
+  }
+  if (j.status === 'selesai') return [j.checking ? stage('spin', 'Memeriksa kualitas… video sudah bisa ditonton') : stage('ok', 'Selesai')];
+  if (j.status === 'gagal') return [stage('alert', 'Gagal')];
+  if (j.status === 'tanya') return [stage('alert', 'Menunggu pilihan Anda')];
+  return [];
+}
+/* Ringkasan di kepala antrean tetap terbaca saat antrean dilipat. */
+function summary() {
+  const active = lastList.find((j) => RUNNING.includes(j.status)), p = active && lastProgress[active.id];
+  const now = !active ? '' : active.status === 'render' && p ? `Merender ${percent(p)}%` : STATUS[active.status];
+  const checking = lastList.some((j) => j.checking);
+  $('qbusy').hidden = !active && !checking;
+  $('qsummary').textContent = [now || (checking ? 'Memeriksa kualitas' : ''), lastList.length ? `${lastList.filter((j) => j.status === 'selesai').length} selesai dari ${lastList.length}` : ''].filter(Boolean).join(' · ');
 }
 const STATUS = { antre: 'Antre', kalibrasi: 'Kalibrasi', render: 'Render', jeda: 'Dijeda', tanya: 'Menunggu persetujuan', gabung: 'Gabung & verifikasi', gagal: 'Gagal', selesai: 'Selesai', batal: 'Dibatalkan' };
 const BUTTONS = { atas: ['⤒', 'Prioritaskan'], naik: ['↑', 'Naikkan'], turun: ['↓', 'Turunkan'], ubah: ['Ubah'], jeda: ['Jeda'], lanjut: ['Lanjut'], gpu: ['Coba GPU lagi', 'Lanjut dari potongan yang tersimpan'], cpu: ['Pakai CPU', 'Render ulang dari awal dengan CPU. Potongan GPU disimpan sampai hasilnya jadi'], batal: ['Batal'], coba: ['Coba lagi'], log: ['Salin log'], buka: ['Buka folder'], aset: ['Lihat aset'], hapus: ['Hapus'] };
@@ -236,21 +294,26 @@ async function jobs() {
   const list = await call('jobs');
   if (editing && !list.some((j) => j.id === editing && j.status !== 'selesai')) stopEditing();
   rendering = list.some((j) => ['antre', 'kalibrasi', 'render', 'gabung'].includes(j.status));
-  if (!editing) $('render').textContent = rendering ? 'Tambah ke antrean' : 'Render';
-  $('qsummary').textContent = list.length ? `${list.filter((j) => j.status === 'selesai').length} selesai dari ${list.length}` : '';
+  if (!editing && !adding) $('render').textContent = rendering ? 'Tambah ke antrean' : 'Render';
+  lastList = list;
+  /* Job antre terdepan sedang disiapkan bila tidak ada job lain yang berjalan dan tidak menunggu jadwal. */
+  const next = list.some((j) => RUNNING.includes(j.status)) || schedAt > Date.now() ? null : list.find((j) => j.status === 'antre');
+  summary();
   $('jobs').replaceChildren(...list.map((j) => {
     if (j.status === 'antre') delete lastProgress[j.id];
     const p = lastProgress[j.id];
     const head = el('div', { className: 'row' }, el('b', { className: 'grow', textContent: j.name }), el('span', { className: 'state', textContent: STATUS[j.status] || j.status }),
-      ...j.actions.map((a) => el('button', { textContent: BUTTONS[a][0], title: BUTTONS[a][1] || '', onclick: () => jobAction(j, a) })));
+      ...j.actions.map((a) => el('button', { textContent: BUTTONS[a][0], title: BUTTONS[a][1] || '', onclick: (e) => {
+        const wait = { jeda: 'Menjeda…', batal: 'Membatalkan…' }[a];
+        if (wait) { e.target.textContent = wait; e.target.disabled = true; }
+        return jobAction(j, a);
+      } })));
     const box = el('div', { className: 'job' }, head);
     box.dataset.status = j.status;
     if (j.status === 'antre' && schedAt > Date.now()) box.append(el('small', { textContent: `Menunggu jadwal ${new Date(schedAt).toLocaleString('id')}` }));
-    if (j.status === 'kalibrasi') box.append(el('small', { textContent: 'Mengukur beberapa frame sampel…' }));
-    if (j.status === 'gabung') box.append(el('small', { textContent: 'Menyatukan potongan dan memeriksa file…' }));
-    if (j.status === 'render') box.append(el('progress', { id: 'bar' + j.id, max: p?.total || 1, value: p?.done || 0 }), el('small', { id: 'eta' + j.id, textContent: p ? progressText(p) : 'Memulai…' }));
+    box.append(...indicator(j, p, j === next));
     if (p && ['render', 'jeda'].includes(j.status)) box.append(...p.warnings.map((w) => el('small', { className: 'warn', textContent: w })));
-    if (j.message) box.append(el('small', { className: j.status === 'gagal' ? 'err' : tone(j.message), textContent: j.message }));
+    if (j.message && !(j.status === 'jeda' && j.message.startsWith('Dijeda di '))) box.append(el('small', { className: j.status === 'gagal' ? 'err' : tone(j.message), textContent: j.message }));
     if (j.status === 'gagal') { const extra = fixes(j); if (extra.length) box.append(el('div', { className: 'row' }, ...extra)); }
     return box;
   }), ...(list.length ? [] : [el('div', { className: 'empty', textContent: 'Antrean kosong. Tekan Render (Ctrl+Enter) untuk membuat video.' })]));
@@ -276,8 +339,14 @@ event.listen('progress', ({ payload }) => {
   lastProgress[payload.id] = payload.p;
   if (payload.p.sequential && !sequential && codeOf[payload.id] === st.code) { sequential = true; frame(); }
   if (first) return jobs();
-  const bar = $('bar' + payload.id);
-  if (bar) { bar.max = payload.p.total; bar.value = payload.p.done; $('eta' + payload.id).textContent = progressText(payload.p); }
+  summary();
+  const bar = $('bar' + payload.id), p = payload.p;
+  /* Hanya isi yang diganti, agar animasi tidak mulai ulang tiap laporan. */
+  if (!bar || lastList.find((j) => j.id === payload.id)?.status !== 'render') return;
+  bar.parentElement.classList.remove('indeterminate'); bar.parentElement.setAttribute('aria-valuenow', percent(p));
+  bar.style.width = percent(p) + '%';
+  $('stage' + payload.id).textContent = `Merender · ${percent(p)}%`;
+  $('eta' + payload.id).textContent = progressText(p);
 });
 
 /* Monitor sumber daya */
