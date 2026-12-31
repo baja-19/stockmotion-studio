@@ -43,6 +43,16 @@ jobs:
             echo "buat=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: F-04 unduhan dengan checksum salah ditolak
+        if: steps.versi.outputs.buat == 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\f04" | Out-Null
+          (Get-Content ambil-ffmpeg.ps1 -Raw) -replace "'[0-9a-f]{64}'", "'$('0' * 64)'" | Set-Content "$env:RUNNER_TEMP\f04\ambil-ffmpeg.ps1"
+          try { & "$env:RUNNER_TEMP\f04\ambil-ffmpeg.ps1"; $ditolak = $false } catch { Write-Host $_; $ditolak = "$_" -like '*tidak cocok*' }
+          if (-not $ditolak) { throw 'Berkas dengan checksum salah tidak ditolak' }
+          if (Test-Path "$env:RUNNER_TEMP\f04\bin\ffmpeg.exe") { throw 'ffmpeg.exe tetap dibuat' }
+
       - name: Unduh FFmpeg untuk tes
         if: steps.versi.outputs.buat == 'true'
         shell: pwsh
