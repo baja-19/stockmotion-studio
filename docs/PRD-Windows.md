@@ -47,12 +47,12 @@ Laptop acuan: Athlon Silver 3050U (2 inti), grafis Radeon terpadu, RAM 10,6 GB, 
 | Perkiraan waktu | Selisih maksimal 15% di awal dan di 10% |
 | Hasil salah tanpa peringatan | Nol pada kasus di W-03 sampai W-05 |
 
-Kecepatan render belum diberi target: angka di laptop untuk versi sekarang belum ada. Ukur dulu (W-01), baru tetapkan.
+Baseline awal laptop sudah tercatat: Gelombang 1080p30 10 detik 156,0 detik engine; 4K60 10 detik 202,8 detik engine (230,56 detik wall-clock termasuk startup). Belum cukup banyak sampel untuk menetapkan target kecepatan resmi.
 
 ## 2. Keadaan sekarang
 
 - v0.9.7 lulus tes di Linux dan di runner GitHub Windows (tanpa GPU).
-- **Belum pernah dinyatakan lulus di laptop pemilik (T-01).**
+- **Belum dinyatakan lulus di laptop pemilik (T-01).** Uji otomatis perangkat/render sudah dijalankan dan hasilnya dicatat; alur manual melalui jendela aplikasi masih menunggu pemilik.
 - Tes antarmuka di runner memakai backend tiruan. Jendela aplikasi asli di Windows tidak diuji otomatis.
 - Sudah ada, jangan dibuat ulang: render per potongan yang bisa dilanjutkan, cek disk, cadangan CPU saat GPU gagal, cegah laptop tidur, pemeriksaan sistem, SHA-256 FFmpeg (nilainya dicocokkan dengan berkas asli pada 31 Desember 2026), runtime C di dalam exe.
 
@@ -123,14 +123,15 @@ Sebelum itu, catatan rilis menulis "belum diuji di laptop".
 
 | Item | Status | Bukti / batasan |
 | --- | --- | --- |
-| W-01 | Belum lulus | Uji manual pemilik dengan `JALANKAN.bat`, render, jeda, tutup, buka, dan lanjut belum dilakukan. |
+| W-01 | Sebagian | Uji otomatis lokal lulus: K-01 1080p30, render 4K60 10 detik, pengukuran CPU/GPU, fallback CPU, dan Recycle Bin. Bukti anonim ada di `hasil-uji/`. Uji manual lewat `JALANKAN.bat`, tombol Jeda/Batal, tutup-buka, dan lanjut dari jendela masih menunggu pemilik. |
 | W-02 | Lulus tes otomatis lokal | 4/4 tes Windows PowerShell 5.1; pemutusan koneksi disimulasikan oleh server lokal. FFmpeg/FFprobe asli b6.1.1 juga diunduh, checksum diverifikasi, dan executable dijalankan. Putusnya internet sungguhan belum diuji. |
 | W-03 | Lulus pada jalur render CLI | Render Windows ditolak bila CDN gagal; URL muncul di pesan dan tidak ada MP4 akhir. Tes tampilan pratinjau Playwright sudah ditulis, tetapi belum dijalankan lokal. |
 | W-04 | Lulus tes render Windows | Render 15/15 mencakup dua render dengan seed sama yang identik dan seed berbeda yang menghasilkan keluaran berbeda. |
 | W-05 | Lulus pada rencana render CLI | Peringatan video/audio dan Web Worker muncul pada estimasi sebelum render. Tes tampilan pratinjau Playwright sudah ditulis, tetapi belum dijalankan lokal. |
 | W-16 | Lulus lokal, runner CI belum | Paket ZIP lokal lolos checksum, ekstraksi ke path berspasi, pemasangan FFmpeg dari dalam ZIP, dan render contoh 640×360, 10 frame. ZIP lokal dibuat dari struktur paket hasil build; alur pembungkus 7-Zip di runner belum dijalankan. |
 | W-17 | Lulus lokal, runner CI belum | Executable dari ZIP hasil ekstraksi membuka jendela Tauri bertitel StockMotion Studio 0.9.7 dan menutup normal. |
-| W-06 sampai W-15 | Belum dikerjakan | Menunggu penyelesaian W-P0 dan uji manual pemilik. |
+| W-08 | Pengukuran lokal selesai; keputusan bawaan belum diubah | h264_amf: 78,0 dtk, 7,1 MB, SSIM 0,9951. CPU libx264: 95,0 dtk, 3,0 MB, SSIM 0,9955. GPU 17,9% lebih cepat; selisih SSIM 0,0004. Hasil ukur mendukung GPU sebagai bawaan pada adegan/laptop ini; perubahan default menunggu urutan W-P0 dan keputusan rilis. |
+| W-06, W-07, W-09 sampai W-15 | Belum dikerjakan | Menunggu penyelesaian W-P0 dan uji manual pemilik. |
 
 ### Catatan batas uji
 

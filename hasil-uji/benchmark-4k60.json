@@ -1,0 +1,30 @@
+{
+  "benchmark": "contoh/gelombang.html — 4K60 10 detik",
+  "date": "2026-12-31",
+  "environment": {
+    "operating_system": "Windows 11 Home Single Language",
+    "cpu": "AMD Athlon Silver 3050U with Radeon Graphics",
+    "cpu_cores": 2,
+    "ram_gb": 10.6,
+    "gpu_renderer": "AMD Radeon Graphics / Direct3D11"
+  },
+  "render": {
+    "resolution": "3840x2160",
+    "fps": 60,
+    "frames": 600,
+    "duration_seconds": 10.0,
+    "codec": "H.264",
+    "encoder": "h264_amf",
+    "engine_render_seconds": 202.8,
+    "wall_clock_seconds_including_startup": 230.56,
+    "output_size_bytes": 50922852
+  },
+  "validation": {
+    "process_exit_code": 0,
+    "ffprobe_codec": "h264",
+    "ffprobe_resolution": "3840x2160",
+    "ffprobe_frame_rate": "60/1",
+    "ffprobe_frames": 600,
+    "ffprobe_duration_seconds": 10.0
+  }
+}

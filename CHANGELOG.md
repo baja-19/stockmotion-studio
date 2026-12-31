@@ -13,6 +13,8 @@
 - Unduhan nyata FFmpeg/FFprobe b6.1.1 dari GitHub lulus checksum; total gzip 59.1 MB. Kedua executable berhasil diekstrak dan menampilkan versi 6.1.1.
 - `cargo build --release --locked` dan `cargo test --release --locked` berhasil di Windows; unit test Rust 44/44 lulus.
 - `node tes/render.test.js` lulus 15/15 di Windows; mencakup W-03 (CDN ditolak dan URL dilaporkan, tanpa MP4 akhir), W-04 (seed sama identik, seed berbeda menghasilkan hasil berbeda), serta W-05 (video/audio dan Web Worker muncul di peringatan rencana sebelum render), selain uji jeda/lanjut, pemulihan worker, GPU/CPU, dan disk.
+- W-01 otomatis di laptop lulus untuk K-01 (1080p30, 10 detik, 156 detik), render 4K60 10 detik (engine 202,8 detik; wall-clock 230,56 detik termasuk startup), perbandingan AMD/CPU, fallback CPU, dan Recycle Bin. Laporan anonim dan daftar uji manual yang tersisa ada di `hasil-uji/`.
+- Pengukuran W-08 pada adegan 1080p30 8 detik: h264_amf 78 detik/7,1 MB/SSIM 0,9951; libx264 95 detik/3,0 MB/SSIM 0,9955. AMD sekitar 17,9% lebih cepat dengan penurunan SSIM 0,0004; baru terbukti pada adegan dan laptop ini.
 - W-16 lulus lokal di Windows: ZIP paket diperiksa SHA-256, diekstrak ke folder dengan spasi, FFmpeg dari skrip dalam ZIP berjalan, dan `StockMotion.exe cli` merender `contoh/gelombang.html` menjadi 640×360, 10 frame.
 - W-17 lulus lokal di Windows: aplikasi dari folder hasil ekstraksi membuka jendela asli bertitel `StockMotion Studio 0.9.7`, lalu menutup normal.
 - Tes pratinjau W-03 dan W-05 ditambahkan ke `tes/ui.test.js`; belum dijalankan lokal karena Playwright tidak tersedia dan tidak dipasang.
