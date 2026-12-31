@@ -3,6 +3,8 @@
 Tanggal: 31 Desember 2026. Dasar: rilis v0.9.5, commit `98aa886`.
 Riwayat PRD sebelumnya tetap ada di git.
 
+> **Prioritas aktif (31 Desember 2026):** Dokumen kerja utama sekarang adalah `docs/PRD-Windows.md`, berdasar v0.9.7 (`e011c77`) dan perubahan remote sesudahnya. Bila urutan, prioritas, atau keputusan berbeda dengan PRD ini (termasuk bagian 15), ikuti `docs/PRD-Windows.md`: kerjakan W-P0, lalu W-P1, lalu W-P2. A1-A4, templat/pustaka animasi, upscale, Google Colab, dan fitur lain ditunda sampai W-P0 serta W-P1 lulus di laptop pemilik; urutan setelah itu disepakati kembali. PRD ini dan riwayatnya tetap dipertahankan sebagai referensi, bukan dihapus atau dijalankan mendahului PRD Windows.
+
 ## Prompt untuk AI
 
 ```text
