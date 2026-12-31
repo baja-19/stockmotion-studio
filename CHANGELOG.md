@@ -5,14 +5,18 @@
 ### Perubahan
 - `crypto.getRandomValues` dan `crypto.randomUUID` kini ikut seed, sehingga render bisa diulang (W-04).
 - Unduhan FFmpeg menampilkan kemajuan, dicoba ulang 3 kali, dan disimpan di `%LOCALAPPDATA%\StockMotion` agar versi baru tidak mengunduh ulang (W-02).
+- Runtime mendeteksi kegagalan pemuatan sumber eksternal, melaporkan URL CDN di pratinjau, dan menolak render sebelum frame dibuat (W-03).
 
 ### Hasil uji (laptop Windows 11, 2 inti, GPU AMD)
-- cargo test 44/44, tes render 12/12 (termasuk tes W-04), tes antarmuka 25/25, parameter dan kontras lulus.
 - W-02: `node tes/ffmpeg-download.test.js` lulus 4/4 di Windows PowerShell 5.1; koneksi diputus pada server uji, tiga percobaan gagal dibersihkan, eksekusi berikutnya pulih, folder aplikasi baru memakai cache, dan checksum salah ditolak.
 - Unduhan nyata FFmpeg/FFprobe b6.1.1 dari GitHub lulus checksum; total gzip 59.1 MB. Kedua executable berhasil diekstrak dan menampilkan versi 6.1.1.
+- `cargo build --release --locked` berhasil di Windows; binary dibuat dari branch kerja PRD Windows.
+- `node tes/render.test.js` lulus 13/13 di Windows; mencakup W-03 (CDN ditolak dan URL dilaporkan, tanpa MP4 akhir) serta W-04 (seed sama identik, seed berbeda menghasilkan hasil berbeda), selain uji jeda/lanjut, pemulihan worker, GPU/CPU, dan disk.
+- Tes pratinjau W-03 ditambahkan ke `tes/ui.test.js`; belum dijalankan lokal karena Playwright tidak tersedia dan tidak dipasang.
 
 ### Belum diuji
-- Internet yang benar-benar putus di tengah unduhan.
+- Internet yang benar-benar putus di tengah unduhan (W-02 diuji dengan server lokal yang memutus koneksi).
+- Tes Playwright W-03 di runner Windows; tes UI lokal belum bisa dijalankan tanpa Playwright.
 - Jendela aplikasi asli: render, jeda, tutup, lanjut (W-01).
 
 ## 0.9.7 (31 Desember 2026)

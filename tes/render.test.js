@@ -113,6 +113,20 @@ test('W-04 crypto ikut seed: dua render identik, seed lain berbeda', () => {
   ok(a !== hasil('w04c', '8'), 'seed berbeda menghasilkan video yang sama');
 });
 
+test('W-03 CDN yang diblokir dilaporkan dan render dihentikan', () => {
+  const cdn = path.join(dir, 'cdn.html');
+  const url = 'https://cdn.invalid/three.min.js';
+  fs.writeFileSync(cdn, `<script src="${url}"></script><canvas></canvas><script>window.motion={duration:2,renderFrame(){}}</script>`);
+  const out = path.join(dir, 'w03-cdn-out');
+  const work = path.join(dir, 'w03-cdn-work');
+  fs.mkdirSync(out, { recursive: true });
+  const r = cp.spawnSync(bin, ['cli', cdn, '--res', '640x360', '--fps', '5', '--durasi', '2', '--worker', '1', '--out', out, '--kerja', work, '--cpu'], { encoding: 'utf8' });
+  const message = r.stdout + r.stderr;
+  ok(r.status !== 0, 'render CDN harus gagal');
+  ok(message.includes('Kode memuat berkas dari internet: ' + url), message);
+  ok(!fs.readdirSync(out).some((f) => f.endsWith('.mp4')), 'video akhir tetap dibuat padahal CDN diblokir');
+});
+
 test('S-01 cek satu file dari baris perintah', () => {
   const r = cp.spawnSync(bin, ['cli', '--cek', reference.video], { encoding: 'utf8' });
   ok(r.status === 1 && /GAGAL\s+Resolusi\s+640×360/.test(r.stdout) && /LULUS\s+Jumlah frame\s+80 dari 80/.test(r.stdout) && r.stdout.includes('HASIL: Gagal'), r.stdout);

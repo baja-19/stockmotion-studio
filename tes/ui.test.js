@@ -70,6 +70,18 @@ const ok = (cond, message) => { if (!cond) throw new Error(message); };
   const type = async (page, code) => { await page.click('.cm-content'); await page.keyboard.press('Control+A'); await page.keyboard.press('Delete'); await page.keyboard.insertText(code); };
   let page = await open();
 
+  await test('W-03 pratinjau menjelaskan pustaka CDN yang diblokir', async () => {
+    const url = 'https://cdn.invalid/three.min.js';
+    await type(page, `<script src="${url}"></script><canvas></canvas>`);
+    await page.waitForFunction(() => {
+      const bar = document.getElementById('errbar');
+      return bar && !bar.hidden && bar.textContent.includes('Kode memuat berkas dari internet: https://cdn.invalid/three.min.js');
+    }, null, { timeout: 5000 });
+    const message = await page.locator('#errbar').innerText();
+    ok(message.includes('Pustaka dari CDN diblokir'), message);
+    ok(message.includes(url), message);
+  });
+
   await test('S-02 editor berwarna dan error bertanda baris tampil dalam 2 detik', async () => {
     ok(await page.locator('.cm-content span[class]').count() > 3, 'tidak ada pewarnaan sintaks');
     await type(page, '<canvas></canvas>\n<script>\nwindow.motion = { renderFrame() { takAda(); } };\n</script>');

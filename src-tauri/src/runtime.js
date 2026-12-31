@@ -31,9 +31,55 @@
   window.setTimeout = (f, ms, ...x) => add(f, ms, false, x);
   window.setInterval = (f, ms, ...x) => add(f, ms, true, x);
   window.clearTimeout = window.clearInterval = (id) => { timers = timers.filter((t) => t.id !== id); };
-  const errors = [];
-  const report = (m) => { errors.push(m); if (parent !== window) parent.postMessage({ error: m }, '*'); };
-  window.addEventListener('error', (e) => report((e.message || 'Gagal memuat') + (e.lineno ? ' (baris ' + e.lineno + ')' : '')));
+  const errors = [], failedRemote = new Set();
+  const report = (message) => {
+    const urls = [...failedRemote];
+    const m = urls.length && !String(message).startsWith('Kode memuat berkas dari internet:')
+      ? `Kode memuat berkas dari internet: ${urls.join(', ')} | ${message}`
+      : String(message);
+    errors.push(m);
+    if (parent !== window) parent.postMessage({ error: m }, '*');
+  };
+  const remoteAddress = (raw) => {
+    if (typeof raw !== 'string' || !raw) return null;
+    try {
+      const u = new URL(raw, location.href);
+      return ['http:', 'https:'].includes(u.protocol) && u.origin !== location.origin ? u.href : null;
+    } catch { return null; }
+  };
+  const reportRemote = (raw) => {
+    const url = remoteAddress(raw);
+    if (!url || failedRemote.has(url)) return false;
+    failedRemote.add(url);
+    const message = `Kode memuat berkas dari internet: ${[...failedRemote].join(', ')}`;
+    errors.push(message);
+    if (parent !== window) parent.postMessage({ error: message }, '*');
+    return true;
+  };
+  const resourceUrl = (target) => target && target !== window
+    ? target.src || target.href || target.currentSrc || target.getAttribute?.('src') || target.getAttribute?.('href') || ''
+    : '';
+  // Capture diperlukan karena error dari elemen script/link/image tidak bubble.
+  window.addEventListener('error', (e) => {
+    if (reportRemote(resourceUrl(e.target))) return;
+    report((e.message || 'Gagal memuat') + (e.lineno ? ' (baris ' + e.lineno + ')' : ''));
+  }, true);
+  const realFetch = typeof window.fetch === 'function' ? window.fetch.bind(window) : null;
+  if (realFetch) window.fetch = (input, ...args) => {
+    const url = remoteAddress(typeof input === 'string' ? input : input?.url);
+    return realFetch(input, ...args).catch((e) => { if (url) reportRemote(url); throw e; });
+  };
+  const realXhrOpen = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function (method, url, ...args) {
+    const address = remoteAddress(String(url));
+    if (address) this.addEventListener('error', () => reportRemote(address), { once: true });
+    return realXhrOpen.call(this, method, url, ...args);
+  };
+  window.addEventListener('unhandledrejection', (e) => {
+    const detail = String(e.reason?.stack || e.reason || '');
+    const url = /https?:\/\/[^\s)'\"]+/.exec(detail)?.[0];
+    if (url) reportRemote(url);
+  });
   const line = (e) => { const l = /:(\d+):\d+\)?$/m.exec(e.stack || ''); return l ? ' (baris ' + l[1] + ')' : ''; };
   const guard = (fn) => { try { fn(); } catch (e) { report(String(e.message || e) + line(e)); } };
   const born = new WeakMap(), known = new Set();
