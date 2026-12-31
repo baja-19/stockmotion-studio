@@ -1,4 +1,4 @@
-# StockMotion Studio 0.9.6 (menuju 1.0)
+# StockMotion Studio 0.9.7 (menuju 1.0)
 
 ## Jalankan di Windows 10/11
 1. Ekstrak ZIP ke folder baru. Data lama di `%APPDATA%\id.stockmotion.studio` tetap dipakai.

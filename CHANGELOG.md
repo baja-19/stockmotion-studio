@@ -1,5 +1,22 @@
 # Catatan perubahan
 
+## 0.9.7 (31 Desember 2026)
+
+### Perubahan
+- Sisa waktu render dikoreksi hanya dari potongan yang sudah tuntas, sehingga tidak lagi melonjak turun atau naik di tengah potongan (F-01).
+- Perbaikan keamanan: tiny_http 0.12.2 (penyisipan header dan penyelundupan permintaan) dan rusqlite 0.41 (SQLite bawaan).
+- Alur rilis memeriksa lisensi dan kerentanan dependensi (Q-01) serta kunci atau token yang ter-commit (Q-02).
+- Notebook uji kelayakan Google Colab di folder `colab/` (C-00).
+
+### Hasil uji (Linux, 2 inti, tanpa GPU, encoder CPU)
+- cargo test 44/44, tes render 11/11, tes antarmuka 25/25, parameter dan kontras lulus.
+- Perkiraan waktu, klip 10 dan 60 detik (1080p30, 1080p60, 4K60): di progres 10% selisih maksimal 14%. Di awal maksimal 11%, kecuali satu pengukuran klip 60 detik 1080p30 yang meleset 19%; kalibrasi yang sama diulang 10 kali meleset sekitar 6-8%.
+- Di progres 25% dan 75% selisih masih bisa sampai 19%.
+
+### Belum diuji
+- Windows dan laptop uji (T-01), termasuk perkiraan waktu dengan encoder AMD.
+- Notebook Colab belum dijalankan di Colab.
+
 ## 0.9.6 (31 Desember 2026)
 
 ### Perubahan

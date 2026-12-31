@@ -401,8 +401,10 @@ Disetujui pemilik. Bagian ini berlaku bila berbeda dengan bagian di atas.
 | B-01 | Selesai (`3200da3`) | |
 | T-01 | **Belum**, perlu laptop Windows | |
 | F-03 | Selesai (v0.9.5) | Linux |
-| F-01 | Sebagian (v0.9.6): target tercapai pada klip 10 detik di Linux; laptop dan 60 detik belum diukur | Linux |
+| F-01 | Sebagian (v0.9.7): klip 10 dan 60 detik, di 10% maksimal 14%; di awal maksimal 11% kecuali satu pengukuran 19%. Laptop belum diukur | Linux |
 | F-09, F-04, F-07, F-05, F-08 | Selesai (v0.9.6) | Linux dan runner GitHub |
+| Q-01, Q-02 | Selesai (v0.9.7) | Linux dan runner GitHub |
+| C-00 | Notebook siap (v0.9.7); menunggu pemilik menjalankannya di Colab | Logika sel di Linux |
 | D-01 | Sebagian: baru peringatan video/audio | |
 | A4 | Sebagian: detail aset punya pemutar dan "Buka proyek", belum "Render lagi" | |
 | Lainnya | Belum | |
