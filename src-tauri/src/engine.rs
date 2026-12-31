@@ -161,12 +161,15 @@ pub struct Plan {
     pub gpu_renderer: String, pub stages: String,
 }
 
-/// Sisa waktu render. Sebelum tiap worker menuntaskan satu potongan, encoder masih menampung frame
-/// sehingga laju tangkap tampak jauh lebih cepat daripada sebenarnya: pakai rencana kalibrasi dulu.
-fn eta(measured: bool, planned: f64, left: f64, spent: f64, elapsed: f64) -> f64 {
-    if !measured { return (planned - elapsed).max(left * 0.5); }
-    // Kecepatan nyata dibandingkan rencana, lalu dibobot sesuai bagian yang belum dirender.
-    left * if spent > 0.0 { elapsed / spent } else { 1.0 }
+/// F-01: sisa waktu render. Encoder menampung frame dan menuntaskannya di akhir potongan, jadi laju di
+/// tengah potongan menyesatkan (tampak terlalu cepat atau terlalu lambat). Sebelum tiap worker menuntaskan
+/// satu potongan dipakai rencana kalibrasi; sesudahnya rencana dikoreksi dengan `mark` = (waktu saat putaran
+/// potongan terakhir tuntas, biaya rencana potongan yang sudah tuntas). Koreksinya diredam sebesar 5%
+/// rencana, karena potongan pertama hanya mewakili adegan awal yang bisa lebih berat daripada sisanya.
+fn eta(mark: Option<(f64, f64)>, planned: f64, left: f64, elapsed: f64) -> f64 {
+    let k = planned * 0.05;
+    let ratio = mark.filter(|(t, c)| *t > 0.0 && *c > 0.0).map_or(1.0, |(t, c)| (t + k) / (c + k));
+    (planned * ratio - elapsed).max(left * ratio * 0.5)
 }
 
 /// Sisa waktu yang ditampilkan tidak pernah nol atau negatif sebelum semua frame selesai.
@@ -182,15 +185,6 @@ fn sample_frames(start: u64, total: u64, n: u64) -> Vec<u64> {
     const RUN: u64 = 6;
     let runs = n.div_ceil(RUN);
     (0..n).map(|i| start + (((i / RUN) * total + total / 2) / runs + i % RUN).min(total - 1)).collect()
-}
-
-/// F-01: koreksi dari laju nyata sebelum potongan pertama selesai. Frame-frame pertama hanya mengisi penampung
-/// encoder dan tampak terlalu cepat, jadi laju dihitung sesudah 45 frame per worker.
-const WARM: u64 = 45;
-fn live_eta(mark: Option<(f64, f64)>, new: u64, workers: u32, left: f64, spent: f64, elapsed: f64) -> Option<f64> {
-    let (e0, s0) = mark?;
-    // Dirata-ratakan dengan rencana: laju di satu bagian klip belum tentu mewakili sisanya.
-    (new >= (WARM + 15) * workers as u64 && spent > s0 && elapsed > e0).then(|| (left * (elapsed - e0) / (spent - s0) + left) / 2.0)
 }
 
 fn cost_at(samples: &[(u64, f64)], f: u64) -> f64 { samples.iter().min_by_key(|x| x.0.abs_diff(f)).map(|x| x.1).unwrap_or(1.0) }
@@ -517,10 +511,10 @@ pub fn render(local: &Local, raw: &Settings, work: &Path, ctl: &Arc<Control>, pr
     let workers = if fixed.sequential { 1 } else { fixed.workers.min(pending.len().max(1) as u32).max(1) };
     let planned = |i: u64| -> f64 { (0..seg_frames(i)).map(|k| cost_at(&fixed.samples, start + i * fixed.segment + k)).sum() };
     let remaining_cost = Mutex::new(pending.iter().map(|i| planned(*i)).sum::<f64>());
-    let spent_cost = Mutex::new(0.0f64);
     let planned_all = *remaining_cost.lock().unwrap();
     let finished = AtomicU64::new(0);
-    // Waktu dan biaya rencana saat penampung encoder sudah terisi.
+    // Biaya rencana potongan yang sudah tuntas, dan tanda pada putaran terakhir (lihat `eta`).
+    let done_cost = Mutex::new(0.0f64);
     let mark = Mutex::new(None::<(f64, f64)>);
     let queue = Mutex::new(pending);
     let done = AtomicU64::new(done_before);
@@ -561,12 +555,10 @@ pub fn render(local: &Local, raw: &Settings, work: &Path, ctl: &Arc<Control>, pr
                                 let d = done.fetch_add(1, Ordering::SeqCst) + 1;
                                 let c = cost_at(&fixed.samples, f);
                                 let left = { let mut r = remaining_cost.lock().unwrap(); *r = (*r - c).max(0.0); *r };
-                                let spent = { let mut s = spent_cost.lock().unwrap(); *s += c; *s };
                                 let elapsed = began.elapsed().as_secs_f64();
-                                let complete = finished.load(Ordering::SeqCst) >= workers as u64;
                                 let new = d.saturating_sub(done_before);
-                                let live = { let mut m = mark.lock().unwrap(); if m.is_none() && new >= WARM * workers as u64 { *m = Some((elapsed, spent)); } live_eta(*m, new, workers, left, spent, elapsed) };
-                                let (remaining, measured) = match live.filter(|_| !complete) { Some(v) => (v, true), None => (eta(complete, planned_all, left, spent, elapsed), complete) };
+                                let last = *mark.lock().unwrap();
+                                let (remaining, measured) = (eta(last, planned_all, left, elapsed), last.is_some());
                                 progress(report(d, new as f64 / elapsed.max(0.001), elapsed, remaining, measured));
                             }
                             Ok(false)
@@ -578,7 +570,9 @@ pub fn render(local: &Local, raw: &Settings, work: &Path, ctl: &Arc<Control>, pr
                     if stopped { drop(enc); let _ = fs::remove_file(&part); return Ok(()); }
                     enc.finish()?;
                     fs::rename(&part, seg_path(i)).map_err(|e| e.to_string())?;
-                    finished.fetch_add(1, Ordering::SeqCst);
+                    let round = finished.fetch_add(1, Ordering::SeqCst) + 1;
+                    let cost = { let mut c = done_cost.lock().unwrap(); *c += planned(i); *c };
+                    if round % workers as u64 == 0 { *mark.lock().unwrap() = Some((began.elapsed().as_secs_f64(), cost)); }
                     Ok(())
                 })();
                 if result.is_err() { done.fetch_sub(counted, Ordering::SeqCst); let _ = fs::remove_file(&part); }
@@ -735,12 +729,12 @@ mod tests {
     #[test]
     fn k02_video_pendek_memakai_rencana_sebelum_potongan_pertama_selesai() {
         // Angka kasus nyata: rencana 13 dtk, 10% frame sudah ditangkap setelah 1,5 dtk.
-        let early = 1.5 + eta(false, 13.0, 11.7, 1.3, 1.5);
+        let early = 1.5 + eta(None, 13.0, 11.7, 1.5);
         assert!((early - 13.0).abs() / 13.0 <= 0.15, "{early}");
         // Rencana yang terlalu optimistis tidak boleh memberi sisa waktu nol.
-        assert!(eta(false, 5.0, 4.0, 1.0, 9.0) >= 2.0);
+        assert!(eta(None, 5.0, 4.0, 9.0) >= 2.0);
         // Setelah terukur: mesin dua kali lebih lambat dari rencana, sisa ikut dua kali.
-        assert_eq!(eta(true, 13.0, 6.0, 7.0, 14.0), 12.0);
+        assert!((eta(Some((14.0, 7.0)), 13.0, 6.0, 14.0) - 10.9).abs() < 0.1);
     }
     #[test]
     fn r2_sisa_waktu_tidak_nol_sebelum_selesai() {
@@ -767,13 +761,16 @@ mod tests {
         assert_eq!(frame_cost(0.12, 0.3), frame_cost(0.3, 0.12));
     }
     #[test]
-    fn f01_koreksi_dari_laju_nyata() {
-        // Belum cukup frame sesudah pemanasan: pakai rencana.
-        assert_eq!(live_eta(Some((2.0, 2.0)), 59, 1, 10.0, 3.0, 4.0), None);
-        assert_eq!(live_eta(None, 90, 1, 10.0, 3.0, 4.0), None);
-        // Laju nyata dua kali rencana (awal yang cepat diabaikan): sisa berada di tengah keduanya.
-        assert_eq!(live_eta(Some((2.0, 6.0)), 60, 1, 10.0, 8.0, 6.0), Some(15.0));
-        assert_eq!(live_eta(Some((2.0, 6.0)), 60, 2, 10.0, 8.0, 6.0), None);
+    fn f01_koreksi_hanya_dari_potongan_tuntas() {
+        // Potongan pertama (rencana 2 dtk) tuntas pada detik ke-3: rasio 1,5 diredam menjadi 1,4.
+        assert!((eta(Some((3.0, 2.0)), 10.0, 8.0, 3.0) - 11.0).abs() < 1e-9);
+        // Makin banyak potongan tuntas, koreksi makin mendekati laju nyata (mesin 2 kali lebih lambat).
+        assert!((eta(Some((16.0, 8.0)), 10.0, 2.0, 16.0) - 3.4).abs() < 0.1);
+        // Di tengah potongan berikutnya sisa hanya turun mengikuti waktu, tidak melonjak
+        // karena frame yang baru ditampung encoder.
+        assert!((eta(Some((3.0, 2.0)), 10.0, 6.0, 4.0) - 10.0).abs() < 1e-9);
+        // Potongan terakhir lebih lama dari rencana: tidak pernah nol selama masih ada frame.
+        assert!(eta(Some((3.0, 2.0)), 10.0, 2.0, 16.0) >= 1.0);
     }
     #[test] fn supersampling_8k_ditolak() { assert!(normalize(&st(7680, 4320, true)).is_err()); assert!(normalize(&st(3840, 2160, true)).is_ok()); assert!(normalize(&st(7680, 4320, false)).is_ok()); }
     #[test] fn rasio_fps_ntsc() { assert_eq!(rate(29.97), "30000/1001"); assert_eq!(rate_sub(59.94, 2), "120000/1001"); }
