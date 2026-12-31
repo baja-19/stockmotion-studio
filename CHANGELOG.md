@@ -1,5 +1,19 @@
 # Catatan perubahan
 
+## 0.9.5 (31 Desember 2026)
+
+### Perubahan
+- Ruang disk dicek lagi saat Lanjut, saat pindah ke CPU, dan sebelum Gabung, termasuk drive folder kerja. Sebelumnya hanya sekali, saat render pertama, dan hanya drive folder hasil (F-03).
+- Mengganti folder hasil tidak lagi membuang potongan yang sudah jadi. Bila disk penuh: tekan "Ganti folder", render berlanjut dari potongan itu.
+
+### Hasil uji (Linux, 2 inti, tanpa GPU)
+- cargo test 40/40, tes render 11/11 (3 tes disk), tes antarmuka 23/23, parameter dan kontras lulus.
+- Ruang disk kurang disimulasikan dengan angka buatan, bukan disk yang benar-benar penuh.
+
+### Belum diuji
+- Windows dan laptop uji: berkas rilis ini belum dijalankan di sana, termasuk tampilan R1-R3 dari 0.9.4.
+- Folder kerja dan folder hasil di dua drive yang berbeda.
+
 ## 0.9.4 (31 Desember 2026)
 
 ### Perubahan

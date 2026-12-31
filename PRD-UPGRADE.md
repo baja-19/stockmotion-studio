@@ -79,7 +79,7 @@ Video 60 detik pada v0.9.2 atau lebih baru, F-02 lewat klik tombol, kegagalan GP
 |---|---|---|---|
 | B-01 | Selesai | akan diisi setelah commit | Workflow bersarang dihapus; workflow utama dipertahankan |
 | F-01 | Belum | | |
-| F-03 | Belum | | |
+| F-03 | Selesai (v0.9.5) | commit "F-03: cek disk saat Lanjut dan sebelum Gabung" | Linux: tes render saat Lanjut, pindah ke CPU, sebelum Gabung; disk penuh disimulasikan. Belum di laptop |
 | F-04 | Belum | | |
 | F-07 | Belum | | |
 | F-05 (P2) | Ditunda sampai P0/P1 selesai | | |
@@ -87,7 +87,7 @@ Video 60 detik pada v0.9.2 atau lebih baru, F-02 lewat klik tombol, kegagalan GP
 
 ## Catatan 31 Des 2026: v0.9.4 sudah terpakai
 
-v0.9.4 berisi R1-R3 dari PRD "0.9.3 sampai 0.12" milik pemilik proyek (render tanpa tombol Estimasi, sisa waktu saat render, indikator loading). B-01 ikut di dalamnya. F-01, F-03, F-04, F-07 belum dikerjakan: rilis berikutnya memakai v0.9.5.
+v0.9.4 berisi R1-R3 dari PRD "0.9.3 sampai 0.12" milik pemilik proyek (render tanpa tombol Estimasi, sisa waktu saat render, indikator loading). B-01 ikut di dalamnya. F-03 menyusul di v0.9.5. F-01, F-04, F-07 belum dikerjakan. Tahap berikutnya di PRD pemilik: A1-A4 (tab antrean, hapus dengan konfirmasi, hapus massal aset).
 
 F-01 kini menyangkut "perkiraan awal" di kartu job. Uji pendek 30 frame hanya tersisa di `engine::estimate` (CLI dan baseline), tidak lagi dipakai aplikasi.
 
