@@ -137,6 +137,25 @@ jobs:
           7z a -tzip "$name.zip" "$name"
           sha256sum "$name.zip" > "$name.zip.sha256"
 
+      - name: W-16 uji ZIP hasil rilis
+        if: steps.versi.outputs.buat == 'true'
+        shell: pwsh
+        env:
+          V: ${{ steps.versi.outputs.v }}
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP ("StockMotion ZIP Test with spaces-" + $env:GITHUB_RUN_ID + "-" + $env:GITHUB_RUN_ATTEMPT)
+          & .\tes\zip-smoke.ps1 -Version $env:V -DestinationRoot $root
+
+      - name: W-17 uji jendela asli dari ZIP
+        if: steps.versi.outputs.buat == 'true'
+        shell: pwsh
+        env:
+          V: ${{ steps.versi.outputs.v }}
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP ("StockMotion ZIP Test with spaces-" + $env:GITHUB_RUN_ID + "-" + $env:GITHUB_RUN_ATTEMPT)
+          $app = Join-Path $root ("StockMotion-Studio-v" + $env:V + "-windows-x64")
+          & .\tes\window-smoke.ps1 -AppDirectory $app
+
       - name: Terbitkan rilis
         if: steps.versi.outputs.buat == 'true'
         env:

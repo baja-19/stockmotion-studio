@@ -119,6 +119,21 @@ Sebelum itu, catatan rilis menulis "belum diuji di laptop".
 5. Jalankan \`UJI-LAPTOP.bat\`, kirim \`hasil-uji\\hasil-uji.txt\`.
 6. Catat apa pun yang terasa lambat, macet, atau membingungkan, dengan tangkapan layar.
 
-## 9. Belum diuji
+## 9. Status verifikasi per 31 Desember 2026
 
-Seluruh item W. Temuan di W-03, W-04, W-10, dan W-11 dilihat di Linux, bukan Windows.
+| Item | Status | Bukti / batasan |
+| --- | --- | --- |
+| W-01 | Belum lulus | Uji manual pemilik dengan `JALANKAN.bat`, render, jeda, tutup, buka, dan lanjut belum dilakukan. |
+| W-02 | Lulus tes otomatis lokal | 4/4 tes Windows PowerShell 5.1; pemutusan koneksi disimulasikan oleh server lokal. FFmpeg/FFprobe asli b6.1.1 juga diunduh, checksum diverifikasi, dan executable dijalankan. Putusnya internet sungguhan belum diuji. |
+| W-03 | Lulus pada jalur render CLI | Render Windows ditolak bila CDN gagal; URL muncul di pesan dan tidak ada MP4 akhir. Tes tampilan pratinjau Playwright sudah ditulis, tetapi belum dijalankan lokal. |
+| W-04 | Lulus tes render Windows | Render 15/15 mencakup dua render dengan seed sama yang identik dan seed berbeda yang menghasilkan keluaran berbeda. |
+| W-05 | Lulus pada rencana render CLI | Peringatan video/audio dan Web Worker muncul pada estimasi sebelum render. Tes tampilan pratinjau Playwright sudah ditulis, tetapi belum dijalankan lokal. |
+| W-16 | Lulus lokal, runner CI belum | Paket ZIP lokal lolos checksum, ekstraksi ke path berspasi, pemasangan FFmpeg dari dalam ZIP, dan render contoh 640×360, 10 frame. ZIP lokal dibuat dari struktur paket hasil build; alur pembungkus 7-Zip di runner belum dijalankan. |
+| W-17 | Lulus lokal, runner CI belum | Executable dari ZIP hasil ekstraksi membuka jendela Tauri bertitel StockMotion Studio 0.9.7 dan menutup normal. |
+| W-06 sampai W-15 | Belum dikerjakan | Menunggu penyelesaian W-P0 dan uji manual pemilik. |
+
+### Catatan batas uji
+
+Tes render Windows: 15/15. Unit test Rust release: 44/44. Build release Windows berhasil. Tes Playwright belum dijalankan lokal karena dependensinya tidak tersedia dan tidak dipasang. Tes W-16/W-17 di workflow GitHub Windows masih menunggu commit didorong dan pipeline berjalan.
+
+Runner Windows dan uji CLI tidak menggantikan daftar uji manual pemilik; aplikasi belum boleh disebut "lancar di Windows" sampai W-01 dan seluruh syarat rilis terpenuhi.

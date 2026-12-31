@@ -13,12 +13,14 @@
 - Unduhan nyata FFmpeg/FFprobe b6.1.1 dari GitHub lulus checksum; total gzip 59.1 MB. Kedua executable berhasil diekstrak dan menampilkan versi 6.1.1.
 - `cargo build --release --locked` dan `cargo test --release --locked` berhasil di Windows; unit test Rust 44/44 lulus.
 - `node tes/render.test.js` lulus 15/15 di Windows; mencakup W-03 (CDN ditolak dan URL dilaporkan, tanpa MP4 akhir), W-04 (seed sama identik, seed berbeda menghasilkan hasil berbeda), serta W-05 (video/audio dan Web Worker muncul di peringatan rencana sebelum render), selain uji jeda/lanjut, pemulihan worker, GPU/CPU, dan disk.
+- W-16 lulus lokal di Windows: ZIP paket diperiksa SHA-256, diekstrak ke folder dengan spasi, FFmpeg dari skrip dalam ZIP berjalan, dan `StockMotion.exe cli` merender `contoh/gelombang.html` menjadi 640×360, 10 frame.
+- W-17 lulus lokal di Windows: aplikasi dari folder hasil ekstraksi membuka jendela asli bertitel `StockMotion Studio 0.9.7`, lalu menutup normal.
 - Tes pratinjau W-03 dan W-05 ditambahkan ke `tes/ui.test.js`; belum dijalankan lokal karena Playwright tidak tersedia dan tidak dipasang.
 
 ### Belum diuji
 - Internet yang benar-benar putus di tengah unduhan (W-02 diuji dengan server lokal yang memutus koneksi).
-- Tes Playwright W-03/W-05 di runner Windows; tes UI lokal belum bisa dijalankan tanpa Playwright.
-- Jendela aplikasi asli: render, jeda, tutup, lanjut (W-01).
+- Tes Playwright W-03/W-05 dan workflow W-16/W-17 pada runner GitHub Windows; tes UI lokal belum bisa dijalankan tanpa Playwright.
+- Uji pemakaian manual pemilik (W-01): jalankan `JALANKAN.bat`, render, jeda, tutup, buka, dan lanjut dari jendela aplikasi.
 
 ## 0.9.7 (31 Desember 2026)
 
