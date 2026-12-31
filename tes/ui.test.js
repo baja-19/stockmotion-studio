@@ -82,6 +82,23 @@ const ok = (cond, message) => { if (!cond) throw new Error(message); };
     ok(message.includes(url), message);
   });
 
+  await test('W-05 pratinjau memperingatkan video/audio sebelum Render diklik', async () => {
+    await type(page, '<canvas></canvas><video></video><audio></audio>');
+    await page.waitForFunction(() => document.querySelector('#status .warn')?.textContent.includes('Elemen video/audio terdeteksi'), null, { timeout: 5000 });
+    const message = await page.locator('#status').innerText();
+    ok(message.includes('Elemen video/audio terdeteksi'), message);
+    ok(await page.isEnabled('#render'), 'peringatan seharusnya tidak otomatis memblokir Render');
+  });
+
+  await test('W-05 pratinjau memperingatkan Web Worker sebelum Render diklik', async () => {
+    const code = '<canvas></canvas><script>const u=URL.createObjectURL(new Blob(["setInterval(()=>{},1000)"],{type:"text/javascript"}));try{const w=new Worker(u);w.terminate()}catch(e){}</script>';
+    await type(page, code);
+    await page.waitForFunction(() => document.querySelector('#status .warn')?.textContent.includes('Web Worker terdeteksi'), null, { timeout: 5000 });
+    const message = await page.locator('#status').innerText();
+    ok(message.includes('Web Worker terdeteksi') && message.includes('timer di dalam worker'), message);
+    ok(await page.isEnabled('#render'), 'peringatan seharusnya tidak otomatis memblokir Render');
+  });
+
   await test('S-02 editor berwarna dan error bertanda baris tampil dalam 2 detik', async () => {
     ok(await page.locator('.cm-content span[class]').count() > 3, 'tidak ada pewarnaan sintaks');
     await type(page, '<canvas></canvas>\n<script>\nwindow.motion = { renderFrame() { takAda(); } };\n</script>');

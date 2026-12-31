@@ -89,7 +89,7 @@ fn cli(a: &[String]) -> i32 {
             range_from: opt("dari", "0").parse().unwrap_or(0.0), range_to: opt("sampai", "0").parse().unwrap_or(0.0), speed: opt("speed", "1").parse().unwrap_or(1.0), ..Default::default()
         };
         let local = server::Local::start()?;
-        if has("estimasi") { let p = engine::estimate(&local, &st)?; println!("{}", serde_json::json!({"frame": p.frames, "detik": p.seconds, "byte": p.bytes, "worker": p.workers, "encoder": p.encoder, "berurutan": p.sequential})); return Ok(()); }
+        if has("estimasi") { let p = engine::estimate(&local, &st)?; println!("{}", serde_json::json!({"frame": p.frames, "detik": p.seconds, "byte": p.bytes, "worker": p.workers, "encoder": p.encoder, "berurutan": p.sequential, "peringatan": p.warnings})); return Ok(()); }
         if has("periksa") { println!("{}", serde_json::to_string(&quality::analyze(std::path::Path::new(&opt("periksa", "")))?).unwrap()); return Ok(()); }
         if has("loop") { println!("piksel berbeda {:.3}%", engine::loop_check(&local, &st)?.changed); return Ok(()); }
         let ctl = std::sync::Arc::new(engine::Control::default());

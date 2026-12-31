@@ -96,7 +96,10 @@ const seek = (v) => {
   $('time').textContent = `${at.toFixed(2)} / ${st.duration} dtk · frame ${Math.round(at * st.fps)}`;
 };
 const showError = (text) => { errorBar(text); const m = /\(baris (\d+)\)/.exec(text); if (m) Editor.mark(Number(m[1])); };
-window.addEventListener('message', (e) => { if (e.data?.error) showError(String(e.data.error)); });
+window.addEventListener('message', (e) => {
+  if (e.data?.error) showError(String(e.data.error));
+  if (e.data?.warning) say(String(e.data.warning), 'warn');
+});
 window.addEventListener('resize', frame);
 
 $('scrub').oninput = () => { stopPlaying(); const v = Number($('scrub').value); const back = stateful() && frameTime(v) < shownAt; t = v; back ? frame() : seek(t); };

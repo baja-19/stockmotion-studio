@@ -21,6 +21,14 @@ function render(name, extra = [], env = {}, cpu = true) {
   const video = fs.readdirSync(out).find((f) => f.endsWith('.mp4'));
   return { status: r.status, text: r.stdout + r.stderr, work, video: video && path.join(out, video) };
 }
+function estimatePlan(name, html) {
+  const file = path.join(dir, name + '.html');
+  fs.writeFileSync(file, html);
+  const r = cp.spawnSync(bin, ['cli', file, '--res', '640x360', '--fps', '5', '--durasi', '2', '--worker', '1', '--cpu', '--estimasi'], { encoding: 'utf8' });
+  ok(r.status === 0, r.stdout + r.stderr);
+  try { return JSON.parse(r.stdout.trim()); }
+  catch (e) { throw new Error('JSON estimasi tidak valid: ' + r.stdout + e.message); }
+}
 const frames = (video) => cp.execFileSync('ffmpeg', ['-v', 'error', '-i', video, '-f', 'framemd5', '-'], { encoding: 'utf8' }).split('\n').filter((l) => l && l[0] !== '#').map((l) => l.split(',').pop().trim());
 const segments = (work) => (fs.existsSync(work) ? fs.readdirSync(work).filter((f) => f.startsWith('seg')) : []);
 
@@ -97,6 +105,17 @@ test('F-03 disk kurang sebelum Gabung: potongan disimpan, lalu bisa dilanjutkan'
   ok(r.status !== 0 && !r.video && r.text.includes('Ruang disk kurang') && segments(r.work).length === 4, r.text);
   const again = render('gabung');
   ok(again.status === 0 && frames(again.video).join() === frames(reference.video).join(), again.text);
+});
+
+test('W-05 video/audio memberi peringatan pada rencana sebelum render', () => {
+  const plan = estimatePlan('w05-media', '<canvas></canvas><video></video><audio></audio><script>const c=document.querySelector("canvas"),x=c.getContext("2d");window.motion={duration:2,setup(w,h){c.width=w;c.height=h},renderFrame(){x.fillRect(0,0,10,10)}}</script>');
+  ok(Array.isArray(plan.peringatan) && plan.peringatan.some((w) => w.includes('Elemen video/audio terdeteksi')), JSON.stringify(plan));
+});
+
+test('W-05 Web Worker memberi peringatan pada rencana sebelum render', () => {
+  const code = '<canvas></canvas><script>const c=document.querySelector("canvas"),x=c.getContext("2d");const src="setInterval(()=>{},1000)",u=URL.createObjectURL(new Blob([src],{type:"text/javascript"}));try{const w=new Worker(u);w.terminate()}catch(e){}window.motion={duration:2,setup(w,h){c.width=w;c.height=h},renderFrame(){x.fillRect(0,0,10,10)}}</script>';
+  const plan = estimatePlan('w05-worker', code);
+  ok(Array.isArray(plan.peringatan) && plan.peringatan.some((w) => w.includes('Web Worker terdeteksi')), JSON.stringify(plan));
 });
 
 test('W-04 crypto ikut seed: dua render identik, seed lain berbeda', () => {

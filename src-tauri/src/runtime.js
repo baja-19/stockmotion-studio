@@ -31,7 +31,26 @@
   window.setTimeout = (f, ms, ...x) => add(f, ms, false, x);
   window.setInterval = (f, ms, ...x) => add(f, ms, true, x);
   window.clearTimeout = window.clearInterval = (id) => { timers = timers.filter((t) => t.id !== id); };
-  const errors = [], failedRemote = new Set();
+  const errors = [], failedRemote = new Set(), warnings = new Set();
+  let workerUsed = false;
+  const warn = (message) => {
+    if (warnings.has(message)) return;
+    warnings.add(message);
+    if (parent !== window) parent.postMessage({ warning: [...warnings].join(' ') }, '*');
+  };
+  for (const type of ['Worker', 'SharedWorker']) {
+    const Native = window[type];
+    if (typeof Native !== 'function') continue;
+    try {
+      window[type] = new Proxy(Native, {
+        construct(target, args, newTarget) {
+          workerUsed = true;
+          warn('Web Worker terdeteksi; jam virtual dan timer di dalam worker tidak dikendalikan.');
+          return Reflect.construct(target, args, newTarget);
+        },
+      });
+    } catch { /* browser lama: penanda Web Worker tidak tersedia */ }
+  }
   const report = (message) => {
     const urls = [...failedRemote];
     const m = urls.length && !String(message).startsWith('Kode memuat berkas dari internet:')
@@ -90,6 +109,7 @@
     if (document.readyState !== 'complete') await new Promise((r) => window.addEventListener('load', r, { once: true }));
     await document.fonts.ready;
     if (window.motion && window.motion.setup) { try { await window.motion.setup(W, H, seed); } catch (e) { report('setup: ' + e.message + line(e)); } }
+    if (document.querySelector('video,audio')) warn('Elemen video/audio terdeteksi; waktu pemutarannya tidak dikendalikan oleh jam virtual.');
     adopt(0);
   })());
   async function seek(t) {
@@ -164,7 +184,7 @@
       const x = g.getExtension('WEBGL_debug_renderer_info');
       return String(g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER));
     },
-    async info() { await init(); return JSON.stringify({ duration: Number(window.motion && window.motion.duration) || 0, scripted, contract: !!(window.motion && window.motion.renderFrame), media: !!document.querySelector('video,audio'), errors: errors.slice(0, 5) }); },
+    async info() { await init(); const media = !!document.querySelector('video,audio'); if (media) warn('Elemen video/audio terdeteksi; waktu pemutarannya tidak dikendalikan oleh jam virtual.'); return JSON.stringify({ duration: Number(window.motion && window.motion.duration) || 0, scripted, contract: !!(window.motion && window.motion.renderFrame), media, worker: workerUsed, errors: errors.slice(0, 5) }); },
   };
   let chain = Promise.resolve(), shown = 0;
   /* Kode tanpa renderFrame (atau yang menyimpan keadaan) dilangkahi frame demi frame, sama seperti saat render. */

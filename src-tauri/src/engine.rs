@@ -216,6 +216,7 @@ fn calibrate(local: &Local, raw: &Settings, count: u64, stop: &(dyn Fn() -> bool
         let mut first = Worker::open(&sp, st.fast)?;
         let info = first.info()?;
         let media = info.media;
+        let worker = info.worker;
         let gpu_renderer = first.gpu();
         let mut second = Worker::open(&sp, st.fast)?;
         let sequential = !random_access_ok(&mut first, &mut second, &st)?;
@@ -327,7 +328,8 @@ fn calibrate(local: &Local, raw: &Settings, count: u64, stop: &(dyn Fn() -> bool
         if st.preset == "adobe" && size > 3.9e9 { warnings.push("Perkiraan ukuran melebihi 3,9 GB.".to_string()); }
         if sequential { warnings.push("Kode menyimpan keadaan antar frame: dirender berurutan dengan 1 worker.".into()); }
         if gpu_renderer.contains("SwiftShader") || gpu_renderer.contains("llvmpipe") || gpu_renderer == "tidak ada" { warnings.push("Worker menggambar tanpa GPU (CPU saja).".into()); }
-        if media { warnings.push("Elemen video/audio tidak bisa dikendalikan waktunya.".into()); }
+        if media { warnings.push("Elemen video/audio terdeteksi; waktu pemutarannya tidak dikendalikan oleh jam virtual.".into()); }
+        if worker { warnings.push("Web Worker terdeteksi; jam virtual dan timer di dalam worker tidak dikendalikan.".into()); }
         if seconds > 3600.0 && st.supersample { warnings.push("Matikan supersampling untuk draf yang jauh lebih cepat.".into()); }
         if seconds > 3600.0 && st.subframes > 1 { warnings.push("Matikan motion blur untuk menghemat waktu.".into()); }
         Ok(Plan { frames: total, seconds, low: seconds * 0.85, high: seconds * 1.25, bytes: size, disk, workers, encoder, sequential, warnings, samples, gpu_renderer, stages })
