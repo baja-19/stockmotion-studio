@@ -1,5 +1,26 @@
 # Catatan perubahan
 
+## 0.9.4 (31 Desember 2026)
+
+### Perubahan
+- Render sekali klik: tombol Estimasi dan Ctrl+E dihapus. Ukuran dan kebutuhan disk tidak lagi ditampilkan sebelum render; disk tetap dicek sebelum frame pertama.
+- Sisa waktu tampil selama render: perkiraan awal, lalu rentang dan jam selesai setelah potongan pertama.
+- Tiap tahap punya indikator bergerak. Tombol Render berubah menjadi "Menambahkan…", persen tampil di judul jendela, taskbar, dan ringkasan antrean, dan job yang dijeda menampilkan persennya.
+- Peringatan render berurutan dan tanpa GPU pindah ke kartu job. Batas 3,9 GB Adobe dinilai dari file hasil.
+- Workflow rilis ganda dihapus.
+
+### Perlu diketahui
+- Perkiraan awal hanya memakai 12 frame sampel, tanpa uji pendek yang dulu dilakukan tombol Estimasi, sehingga bisa lebih meleset sampai potongan pertama selesai. Belum diukur di Windows.
+
+### Hasil uji (Linux, 2 inti, tanpa GPU)
+- cargo test 39/39, tes render 8/8, tes antarmuka 23/23 (termasuk 5 tes baru), parameter dan kontras lulus.
+- Aplikasi asli versi Linux dibuka di layar virtual: satu video 10 detik dirender, judul jendela menampilkan persen, hasilnya lulus pemeriksaan.
+
+### Belum diuji
+- Windows dan laptop uji: berkas rilis ini belum dijalankan di sana. PRD mensyaratkan render nyata di laptop.
+- Progres di taskbar Windows.
+- Jeda, tutup, lanjut lewat jendela aplikasi asli.
+
 ## 0.9.3 (31 Desember 2026)
 
 ### Perubahan
