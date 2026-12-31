@@ -1,6 +1,6 @@
 //! Perintah Tauri dan antrean render.
 use crate::db::{Asset, Db, Job};
-use crate::engine::{self, Control, Plan, Settings};
+use crate::engine::{self, Control, Settings};
 use crate::ffmpeg::{self, s};
 use crate::monitor::{Monitor, Sample};
 use crate::server::Local;
@@ -13,8 +13,6 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 pub struct App {
     pub local: Local, pub db: Db, pub monitor: Monitor, pub data: PathBuf, pub controls: Mutex<HashMap<i64, Arc<Control>>>, pub heavy: Mutex<()>, pub preview: Mutex<String>, pub wake: std::sync::mpsc::Sender<()>,
-    /// Hasil kalibrasi terakhir, dipakai ulang bila kode dan pengaturan sama.
-    pub plan: Mutex<Option<(String, Plan)>>,
     /// Jadwal mulai antrean (milidetik epoch) dan aksi daya sesudahnya. Tidak disimpan ke disk.
     pub start_at: AtomicU64, pub after: Mutex<String>, pub ai_key: Mutex<String>,
 }
@@ -28,12 +26,11 @@ pub fn now_ms() -> u64 { std::time::SystemTime::now().duration_since(std::time::
 
 fn run_job(app: &App, handle: &AppHandle, id: i64, json_text: &str, ctl: &Arc<Control>) -> Result<Option<(String, Option<(i64, PathBuf, Settings)>)>, String> {
     let st: Settings = serde_json::from_str(json_text).map_err(|e| e.to_string())?;
-    let cached = app.plan.lock().unwrap().as_ref().filter(|(k, _)| *k == engine::plan_key(&st)).map(|(_, p)| p.clone());
-    let last = Mutex::new(std::time::Instant::now());
+    let last = Mutex::new(None::<std::time::Instant>);
     let out = engine::render(&app.local, &st, &app.data.join("work").join(id.to_string()), ctl, &|p| {
         let mut l = last.lock().unwrap();
-        if l.elapsed().as_millis() > 300 || p.done == p.total { *l = std::time::Instant::now(); let _ = handle.emit("progress", json!({"id": id, "p": p})); }
-    }, cached)?;
+        if l.is_none_or(|t| t.elapsed().as_millis() > 300) || p.done == p.total { *l = Some(std::time::Instant::now()); let _ = handle.emit("progress", json!({"id": id, "p": p})); }
+    }, None)?;
     let Some(o) = out else { return Ok(None) };
     let asset = register(app, &st, &o.path, &o.info, o.seconds, json_text)?;
     app.db.set_output(id, &o.path.to_string_lossy());
@@ -160,26 +157,16 @@ async fn ffmpeg_ok() -> bool { blocking(|| Ok(["ffmpeg", "ffprobe"].iter().all(|
 #[tauri::command]
 fn read_file(path: String) -> Result<String, String> { std::fs::read_to_string(path).map_err(|e| e.to_string()) }
 #[tauri::command]
-async fn estimate(app: S<'_>, settings: Settings) -> Result<Plan, String> {
-    let a = app.inner().clone();
-    blocking(move || {
-        let _h = a.heavy.try_lock().map_err(|_| "Sedang merender. Estimasi langsung tampil di panel progres.")?;
-        let plan = engine::estimate(&a.local, &settings)?;
-        *a.plan.lock().unwrap() = Some((engine::plan_key(&settings), plan.clone()));
-        Ok(plan)
-    }).await
-}
-#[tauri::command]
 async fn loop_check(app: S<'_>, settings: Settings) -> Result<f64, String> {
     let a = app.inner().clone();
     blocking(move || { let _h = a.heavy.try_lock().map_err(|_| "Sedang merender.")?; engine::loop_check(&a.local, &settings).map(|l| l.changed) }).await
 }
 #[tauri::command]
-fn enqueue(app: S, settings: Settings) -> Result<(), String> {
+fn enqueue(app: S, settings: Settings) -> Result<i64, String> {
     engine::normalize(&settings)?;
-    app.db.add_job(&settings.name, &serde_json::to_string(&settings).map_err(|e| e.to_string())?)?;
+    let id = app.db.add_job(&settings.name, &serde_json::to_string(&settings).map_err(|e| e.to_string())?)?;
     let _ = app.wake.send(());
-    Ok(())
+    Ok(id)
 }
 #[tauri::command]
 fn jobs(app: S) -> Result<Vec<Job>, String> { app.db.jobs() }
@@ -352,13 +339,13 @@ pub fn run() {
             let data = t.path().app_data_dir()?;
             std::fs::create_dir_all(data.join("thumbs"))?;
             let (wake, rx) = std::sync::mpsc::channel();
-            let app = Arc::new(App { local: Local::start()?, plan: Default::default(), start_at: Default::default(), after: Default::default(), ai_key: Default::default(), db: Db::open(&data.join("stockmotion.db"))?, monitor: Monitor::start(), data, controls: Default::default(), heavy: Mutex::new(()), preview: Default::default(), wake });
+            let app = Arc::new(App { local: Local::start()?, start_at: Default::default(), after: Default::default(), ai_key: Default::default(), db: Db::open(&data.join("stockmotion.db"))?, monitor: Monitor::start(), data, controls: Default::default(), heavy: Mutex::new(()), preview: Default::default(), wake });
             t.manage(app.clone());
             let handle = t.handle().clone();
             std::thread::spawn(move || worker_loop(app, handle, rx));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![load, save, read_file, estimate, loop_check, enqueue, jobs, control, monitor, assets, asset_url, asset_settings, asset_meta, asset_rename, asset_delete, asset_reveal, import_folder, export_csv,
+        .invoke_handler(tauri::generate_handler![load, save, read_file, loop_check, enqueue, jobs, control, monitor, assets, asset_url, asset_settings, asset_meta, asset_rename, asset_delete, asset_reveal, import_folder, export_csv,
             crate::studio::system_check, crate::studio::read_log, crate::studio::log_ui, crate::studio::version_save, crate::studio::versions, crate::studio::version_get,
             crate::studio::template_save, crate::studio::templates, crate::studio::template_delete, crate::studio::profile,
             crate::studio::ai_config, crate::studio::ai_save, crate::studio::ai_run, crate::studio::ai_meta,

@@ -19,7 +19,7 @@ const server = http.createServer((q, r) => {
 
 // Backend tiruan. Keadaan diatur dari tes lewat window.__state.
 function fake(origin) {
-  const S = window.__state = { calls: [], jobs: [], assets: [], reason: '', ffmpeg: true, confirm: true, verdict: null };
+  const S = window.__state = { lastId: 100, calls: [], jobs: [], assets: [], reason: '', ffmpeg: true, confirm: true, verdict: null };
   const handlers = {};
   window.__emit = (name, payload) => (handlers[name] || []).forEach((f) => f({ payload }));
   const answers = {
@@ -30,7 +30,7 @@ function fake(origin) {
     system_check: () => S.checks || [],
     jobs: () => S.jobs, assets: () => S.assets, collections: () => [], presets: () => ({}), schedule_get: () => ({ startAt: 0, after: '' }),
     monitor: () => ({ ramTotal: 16e9, ramUsed: 4e9, ramApp: 2e8, cpu: 5, gpu: -1, gpuEncode: -1, diskFree: 50e9 }),
-    estimate: (a) => ({ frames: Math.round(a.settings.duration * a.settings.fps), seconds: 30, low: 25, high: 40, bytes: 2e7, disk: 4e7, workers: 2, encoder: 'libx264', stages: 'per frame', gpuRenderer: 'uji', sequential: false, warnings: [] }),
+    enqueue: () => ++S.lastId,
     checklist: () => [], quality: () => '', asset_url: () => '', verdict: () => S.verdict,
     job_get: () => ({ code: '<canvas></canvas>\n<script>\nrusak\n</script>', name: 'job', preset: 'bebas', width: 1920, height: 1080, fps: 30, duration: 10, outDir: '/lama' }),
     shorten_names: (a) => { S.assets.forEach((x) => { if (a.ids.includes(x.id)) x.name = 'pendek.mp4'; }); return a.ids.length; },
@@ -89,14 +89,15 @@ const ok = (cond, message) => { if (!cond) throw new Error(message); };
     ok(await page.locator('#setsched').isVisible(), 'bagian bawah panel tidak terjangkau');
   });
 
-  await test('S-02 estimasi lama ditandai usang lalu diperbarui', async () => {
+  await test('R1 sekali klik: tidak ada tombol Estimasi, Render langsung masuk antrean', async () => {
     await type(page, '<canvas></canvas><script>window.motion={renderFrame(){}}</script>');
-    await page.click('#estimate');
-    await page.waitForSelector('#status .estimate');
-    await page.fill('#duration', '12'); await page.press('#duration', 'Tab');
-    await page.waitForSelector('#status.stale .stale-note', { timeout: 500 });
-    await page.waitForSelector('#status:not(.stale) .estimate', { timeout: 6000 });
-    ok((await page.textContent('#status')).includes('360 frame'), 'estimasi belum dihitung ulang');
+    ok(await page.locator('#estimate').count() === 0, 'tombol Estimasi masih ada');
+    await page.click('#render');
+    await page.waitForTimeout(100);
+    ok((await calls(page, 'enqueue')).length === 1, 'tidak masuk antrean');
+    await page.keyboard.press('Control+e');
+    await page.waitForTimeout(3000);
+    ok((await calls(page, 'estimate')).length === 0, 'estimasi masih dipanggil');
   });
 
   await test('S-02 tombol Render nonaktif dengan alasan di dekatnya', async () => {

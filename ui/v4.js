@@ -102,7 +102,7 @@ $('multi').onclick = () => {
         if (!boxes[i].checked) continue;
         Object.assign(st, keep, change, { name: `${shortName(keep.name, 25 - name.length)} ${name}` });
         if (Math.max(...dims()) > 3840) st.supersample = false;
-        try { await call('enqueue', { settings: settings() }); } catch (e) { fails.push(`${name}: ${e}`); }
+        try { await enqueue(); } catch (e) { fails.push(`${name}: ${e}`); }
       }
       Object.assign(st, keep); await jobs();
       fails.length ? modal('Sebagian gagal masuk antrean', ...fails.map((f) => text(f, 'err'))) : $('modal').close();
@@ -189,7 +189,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && $('modal').open) return $('modal').close();
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); e.stopPropagation(); return openPalette(); }
   const ctrl = e.ctrlKey || e.metaKey;
-  const hit = ctrl ? { Enter: 'render', e: 'estimate', o: 'open', s: 'keep' }[e.key] : null;
+  const hit = ctrl ? { Enter: 'render', o: 'open', s: 'keep' }[e.key] : null;
   if (hit === 'render' && $('render').disabled) { e.preventDefault(); return toast(reason || 'Render belum bisa dijalankan.', 'warn'); }
   if (hit) { e.preventDefault(); e.stopPropagation(); if (!$(hit).disabled) $(hit).click(); }
   else if (ctrl && '123'.includes(e.key)) { e.preventDefault(); tab(['studio', 'aset', 'jual'][e.key - 1]); }

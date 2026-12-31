@@ -42,7 +42,8 @@ Object.keys(TEMPLATES).forEach((k) => $('template').add(new Option(k)));
 const NUM = ['duration', 'fps', 'seed', 'subframes', 'rangeFrom', 'rangeTo', 'speed'], TEXT = ['name', 'preset', 'size', 'ratio', 'format', 'mode'], CHECK = ['gpu', 'fast', 'supersample', 'dither', 'alpha', 'aiCode'];
 let st = { code: TEMPLATES['Gelombang (loop)'], name: 'gelombang', preset: 'bebas', size: '1080p', ratio: '16:9', fps: 30, duration: 10, seed: 1, format: 'mp4-h264', mode: 'seimbang', subframes: 1, rangeFrom: 0, rangeTo: 0, gpu: true, fast: true, supersample: false, dither: false, alpha: false, aiCode: true, outDir: '', speed: 1, projectDir: '' };
 let previewScale = 1, awaiting = 0, costs = [];
-let planned = false, url = '', t = 0, playing = false, timer, lastProgress = {};
+const codeOf = {};
+let url = '', t = 0, playing = false, timer, lastProgress = {};
 
 function dims() {
   const [w, h] = SIZES[st.size];
@@ -52,7 +53,7 @@ function settings() { const [width, height] = dims(); return { ...st, width: wid
 const hasContract = () => /motion\s*=|\.renderFrame\s*=/.test(st.code);
 const dur = (s) => (s < 90 ? `${Math.ceil(s)} dtk` : s < 5400 ? `${(s / 60).toFixed(1)} mnt` : `${(s / 3600).toFixed(1)} jam`);
 const size = (b) => (b > 1e9 ? `${(b / 1e9).toFixed(2)} GB` : `${(b / 1e6).toFixed(0)} MB`);
-const say = (text, cls = '') => { $('status').classList.remove('stale'); $('status').replaceChildren(el('span', { className: cls, textContent: text })); };
+const say = (text, cls = '') => { $('status').replaceChildren(el('span', { className: cls, textContent: text })); };
 
 const CATEGORIES = ['Animals', 'Buildings and Architecture', 'Business', 'Drinks', 'The Environment', 'States of Mind', 'Food', 'Graphic Resources', 'Hobbies and Leisure', 'Industry', 'Landscapes', 'Lifestyle', 'People', 'Plants and Flowers', 'Culture and Religion', 'Science', 'Social Issues', 'Sports', 'Technology', 'Transport', 'Travel'];
 $('acat').add(new Option('—', ''));
@@ -64,7 +65,7 @@ function sync() {
   CHECK.forEach((k) => { $(k).checked = st[k]; });
   Editor.set(st.code);
 }
-function changed() { clearTimeout(paramTimer); paramTimer = setTimeout(showParams, 400); nameHint(); planned = false; plan = null; loopResult = null; sequential = false; staleEstimate(); validate(); Editor.mark(0); adobe(); clearTimeout(timer); timer = setTimeout(reload, 700); errorBar(); }
+function changed() { clearTimeout(paramTimer); paramTimer = setTimeout(showParams, 400); nameHint(); loopResult = null; sequential = false; $('status').replaceChildren(); validate(); Editor.mark(0); adobe(); clearTimeout(timer); timer = setTimeout(reload, 700); errorBar(); }
 async function reload() {
   url = await call('save', { settings: settings() });
   t = 0; $('scrub').value = 0; frame();
@@ -166,7 +167,7 @@ async function validate() {
   const why = hasFfmpeg ? await call('validate', { settings: settings() }) : 'FFmpeg belum terpasang.';
   if (turn !== asked) return;
   reason = why; $('why').textContent = why;
-  $('render').disabled = !!why; $('estimate').disabled = !!why || working;
+  $('render').disabled = !!why;
 }
 async function checkFfmpeg() {
   hasFfmpeg = await call('ffmpeg_ok');
@@ -175,35 +176,12 @@ async function checkFfmpeg() {
 }
 $('ffagain').onclick = async () => { await checkFfmpeg(); if (hasFfmpeg) toast('FFmpeg ditemukan.'); else toast('FFmpeg masih belum ditemukan.', 'warn'); };
 
-/* Estimasi lama tetap terlihat tetapi ditandai usang, lalu dihitung ulang setelah pengaturan diam. */
-let estimateTimer, working = false;
-function staleEstimate() {
-  clearTimeout(estimateTimer);
-  if (!$('status').querySelector('.estimate')) return $('status').replaceChildren();
-  if (!$('status').classList.contains('stale')) {
-    $('status').classList.add('stale');
-    $('status').prepend(el('b', { className: 'stale-note warn', textContent: 'Estimasi usang: pengaturan sudah berubah.' }));
-  }
-  estimateTimer = setTimeout(() => { if (!reason && !rendering && !working) runEstimate(); }, 2500);
-}
-function runEstimate() {
-  const asked = JSON.stringify(settings());
-  return busy('Kalibrasi: merender frame sampel dari seluruh durasi…', async () => {
-    const p = await call('estimate', { settings: JSON.parse(asked) });
-    showPlan(p); planned = true;
-    if (asked !== JSON.stringify(settings())) staleEstimate();
-  });
-}
-
 async function busy(label, fn) {
-  working = true;
-  const buttons = [$('loop'), $('estimate')];
-  buttons.forEach((b) => { b.disabled = true; }); say(label);
+  $('loop').disabled = true; say(label);
   try { await fn(); } catch (e) { showError(String(e)); }
-  buttons.forEach((b) => { b.disabled = false; });
-  working = false; validate();
+  $('loop').disabled = false; validate();
 }
-let plan = null, loopResult = null;
+let loopResult = null;
 /* Pemeriksaan preset Adobe sebelum render. */
 function adobe() {
   const s = settings(), long = Math.max(s.width, s.height), short = Math.min(s.width, s.height);
@@ -212,26 +190,21 @@ function adobe() {
     ['Resolusi', long <= 4096 && short >= 1080],
     ['FPS', [23.98, 24, 25, 29.97, 30, 50, 59.94, 60].includes(s.fps)],
     ['Durasi 5–60 dtk', s.duration >= 5 && s.duration <= 60 && !(s.rangeTo > s.rangeFrom)],
-    ['Ukuran ≤ 3,9 GB', plan ? plan.bytes <= 3.9e9 : null],
     ['Loop mulus', loopResult === null ? null : loopResult < 0.5],
   ];
   $('adobe').hidden = s.preset !== 'adobe';
   $('adobe').replaceChildren(el('b', { textContent: 'Cek Adobe:' }), ...rows.map(([name, ok]) => el('span', { className: ok === false ? 'bad' : ok ? 'good' : 'warn', textContent: `${ok === false ? '✗' : ok ? '✓' : '?'} ${name}` })),
+    el('span', { className: 'muted', textContent: 'Ukuran (≤ 3,9 GB) diperiksa sesudah render' }),
     el('span', { className: 'warn', textContent: s.aiCode ? 'Centang label AI di portal' : '' }));
 }
-function showPlan(p) {
-  plan = p; sequential = p.sequential; adobe();
-  const s = settings();
-  $('status').classList.remove('stale');
-  $('status').replaceChildren(el('span', { className: 'estimate', textContent: `${p.frames} frame · ±${dur(p.low)}–${dur(p.high)} · selesai sekitar ${new Date(Date.now() + p.seconds * 1000).toLocaleTimeString('id', { hour: '2-digit', minute: '2-digit' })} · ukuran ±${size(p.bytes)} · disk perlu ±${size(p.disk)}${diskFree ? `, tersedia ${size(diskFree)}` : ''} · ${p.workers} worker · ${p.encoder} · ${s.width}×${s.height}` }),
-    el('small', { textContent: `${p.stages} · GPU gambar: ${p.gpuRenderer}` }),
-    ...p.warnings.map((w) => el('span', { className: 'warn', textContent: w })),
-    ...(diskFree && p.disk > diskFree ? [el('span', { className: 'bad', textContent: `Ruang disk kurang: butuh ${size(p.disk)}, tersedia ${size(diskFree)}.` }), el('button', { textContent: 'Ganti folder', onclick: () => $('outdir').click() })] : []));
-}
-$('estimate').onclick = () => { remember(); return runEstimate(); };
 $('loop').onclick = () => busy('Mengecek loop…', async () => { const c = await call('loop_check', { settings: settings() }); loopResult = c; adobe(); say(c < 0.5 ? `Loop mulus (piksel berbeda ${c.toFixed(2)}%)` : `Loop belum mulus: ${c.toFixed(1)}% piksel berbeda`, c < 0.5 ? '' : 'warn'); });
-$('render').onclick = async () => { if (reason) return toast(reason, 'warn'); try { remember(); if (editing) { await call('job_update', { id: editing, settings: settings() }); stopEditing(); await jobs(); return; } await call('enqueue', { settings: settings() }); if (!planned) say('Masuk antrean. Estimasi muncul setelah kalibrasi singkat.'); await jobs(); } catch (e) { say(String(e), 'err'); } };
+$('render').onclick = async () => { if (reason) return toast(reason, 'warn'); try { remember(); if (editing) { await call('job_update', { id: editing, settings: settings() }); stopEditing(); await jobs(); return; } await enqueue(); await jobs(); } catch (e) { say(String(e), 'err'); } };
 
+/* Kode tiap job diingat, agar pratinjau tahu bila render menemukan animasi yang harus digambar berurutan. */
+async function enqueue() {
+  const s = settings(), id = await call('enqueue', { settings: s });
+  codeOf[id] = s.code;
+}
 const STATUS = { antre: 'Antre', kalibrasi: 'Kalibrasi', render: 'Render', jeda: 'Dijeda', tanya: 'Menunggu persetujuan', gabung: 'Gabung & verifikasi', gagal: 'Gagal', selesai: 'Selesai', batal: 'Dibatalkan' };
 const BUTTONS = { atas: ['⤒', 'Prioritaskan'], naik: ['↑', 'Naikkan'], turun: ['↓', 'Turunkan'], ubah: ['Ubah'], jeda: ['Jeda'], lanjut: ['Lanjut'], gpu: ['Coba GPU lagi', 'Lanjut dari potongan yang tersimpan'], cpu: ['Pakai CPU', 'Render ulang dari awal dengan CPU. Potongan GPU disimpan sampai hasilnya jadi'], batal: ['Batal'], coba: ['Coba lagi'], log: ['Salin log'], buka: ['Buka folder'], aset: ['Lihat aset'], hapus: ['Hapus'] };
 let rendering = false, diskFree = 0;
@@ -266,6 +239,7 @@ async function jobs() {
   if (!editing) $('render').textContent = rendering ? 'Tambah ke antrean' : 'Render';
   $('qsummary').textContent = list.length ? `${list.filter((j) => j.status === 'selesai').length} selesai dari ${list.length}` : '';
   $('jobs').replaceChildren(...list.map((j) => {
+    if (j.status === 'antre') delete lastProgress[j.id];
     const p = lastProgress[j.id];
     const head = el('div', { className: 'row' }, el('b', { className: 'grow', textContent: j.name }), el('span', { className: 'state', textContent: STATUS[j.status] || j.status }),
       ...j.actions.map((a) => el('button', { textContent: BUTTONS[a][0], title: BUTTONS[a][1] || '', onclick: () => jobAction(j, a) })));
@@ -275,6 +249,7 @@ async function jobs() {
     if (j.status === 'kalibrasi') box.append(el('small', { textContent: 'Mengukur beberapa frame sampel…' }));
     if (j.status === 'gabung') box.append(el('small', { textContent: 'Menyatukan potongan dan memeriksa file…' }));
     if (j.status === 'render') box.append(el('progress', { id: 'bar' + j.id, max: p?.total || 1, value: p?.done || 0 }), el('small', { id: 'eta' + j.id, textContent: p ? progressText(p) : 'Memulai…' }));
+    if (p && ['render', 'jeda'].includes(j.status)) box.append(...p.warnings.map((w) => el('small', { className: 'warn', textContent: w })));
     if (j.message) box.append(el('small', { className: j.status === 'gagal' ? 'err' : tone(j.message), textContent: j.message }));
     if (j.status === 'gagal') { const extra = fixes(j); if (extra.length) box.append(el('div', { className: 'row' }, ...extra)); }
     return box;
@@ -284,7 +259,10 @@ event.listen('notice', ({ payload }) => toast(String(payload), 'warn'));
 const progressText = (p) => `${p.done}/${p.total} frame · ${p.fps.toFixed(2)} fps · berjalan ${dur(p.elapsed)} · sisa ±${dur(p.eta * 0.9)}–${dur(p.eta * 1.15)} · selesai sekitar ${new Date(Date.now() + p.eta * 1000).toLocaleTimeString('id', { hour: '2-digit', minute: '2-digit' })} · ${p.workers} worker`;
 event.listen('jobs', () => { jobs(); assets(); });
 event.listen('progress', ({ payload }) => {
+  const first = !lastProgress[payload.id];
   lastProgress[payload.id] = payload.p;
+  if (payload.p.sequential && !sequential && codeOf[payload.id] === st.code) { sequential = true; frame(); }
+  if (first) return jobs();
   const bar = $('bar' + payload.id);
   if (bar) { bar.max = payload.p.total; bar.value = payload.p.done; $('eta' + payload.id).textContent = progressText(payload.p); }
 });

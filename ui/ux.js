@@ -102,7 +102,7 @@ function commands() {
   const click = (id) => () => { if (!$(id).disabled) $(id).click(); };
   const go = (name, id) => () => { tab(name); if (id) click(id)(); };
   return [
-    ['Render video', go('studio', 'render'), 'Ctrl+Enter'], ['Hitung estimasi', go('studio', 'estimate'), 'Ctrl+E'], ['Cek loop', go('studio', 'loop')], ['Banyak output (4K, 1080p, vertikal)', go('studio', 'multi')],
+    ['Render video', go('studio', 'render'), 'Ctrl+Enter'], ['Cek loop', go('studio', 'loop')], ['Banyak output (4K, 1080p, vertikal)', go('studio', 'multi')],
     ['Putar atau jeda pratinjau', go('studio', 'play'), 'Spasi'], ['Galeri template', go('studio', 'gallery')], ['Varian konsep', go('studio', 'variants')], ['Buka file', go('studio', 'open'), 'Ctrl+O'],
     ['Buka folder proyek', go('studio', 'folder')], ['Tempel kode', go('studio', 'paste')], ['Simpan sebagai template', go('studio', 'keep'), 'Ctrl+S'], ['Riwayat kode', go('studio', 'history')],
     ['Asisten AI', go('studio', 'ai')], ['Parameter warna dan teks', go('studio', 'parambtn')], ['Profil adegan', go('studio', 'prof')], ['Paket proyek', go('studio', 'package')],

@@ -137,7 +137,7 @@ const tools = () => modal('Alat',
   row(button('Cadangkan', async () => { const p = await dialog.save({ defaultPath: `stockmotion-cadangan-${new Date().toISOString().slice(0, 10)}.db` }); if (p) { await call('backup', { path: p }); alertBox('Cadangan dibuat. Kunci API dan file video tidak ikut.'); } }),
     button('Pulihkan', async () => { const p = await dialog.open({ filters: [{ name: 'Cadangan', extensions: ['db'] }] }); if (p && (await dialog.confirm('Data aplikasi sekarang akan diganti dengan isi cadangan. Lanjutkan?'))) { await call('restore', { path: p }); location.reload(); } }),
     button('Bersihkan file sementara', async () => { const r = await call('cleaner', { remove: false }); if (!r.count) return alertBox('Sudah bersih.'); if (await dialog.confirm(`Hapus ${r.count} item sementara (${size(r.bytes)})? Video hasil tidak ikut terhapus.`)) await call('cleaner', { remove: true }); })),
-  text('Pintasan: Ctrl+Enter render · Ctrl+E estimasi · Ctrl+O buka · Ctrl+S simpan template · Spasi putar/jeda · Ctrl+1/2/3 pindah tab. File HTML bisa diseret ke jendela.'));
+  text('Pintasan: Ctrl+Enter render · Ctrl+O buka · Ctrl+S simpan template · Spasi putar/jeda · Ctrl+1/2/3 pindah tab. File HTML bisa diseret ke jendela.'));
 
 
 return { gallery, variants, folder, project, ai, sales, systemCheck, tools };

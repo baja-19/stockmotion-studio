@@ -142,13 +142,6 @@ fn random_access_ok(a: &mut Worker, b: &mut Worker, st: &Settings) -> Result<boo
     Ok(true)
 }
 
-/// Kunci kalibrasi: semua pengaturan yang memengaruhi biaya render (nama dan folder tidak).
-pub fn plan_key(raw: &Settings) -> String {
-    let mut k = normalize(raw).unwrap_or_else(|_| raw.clone());
-    k.name.clear(); k.out_dir.clear(); k.ai_code = false; k.preset.clear();
-    serde_json::to_string(&k).unwrap_or_default()
-}
-
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Plan {
@@ -320,7 +313,9 @@ impl Control {
 
 #[derive(Serialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
-pub struct Progress { pub done: u64, pub total: u64, pub fps: f64, pub elapsed: f64, pub eta: f64, pub workers: u32 }
+pub struct Progress { pub done: u64, pub total: u64, pub fps: f64, pub elapsed: f64, pub eta: f64, pub workers: u32,
+    /// Keterangan untuk kartu job: encoder, cara gambar, dan peringatan dari kalibrasi.
+    pub encoder: String, pub sequential: bool, pub warnings: Vec<String> }
 
 pub struct Output { pub path: PathBuf, pub info: String, pub seconds: f64,
     /// Lama tiap tahap dalam detik.
@@ -329,7 +324,8 @@ pub struct Output { pub path: PathBuf, pub info: String, pub seconds: f64,
 #[derive(Serialize, Deserialize)]
 struct Fixed { encoder: String, sequential: bool, workers: u32, stages: String, segment: u64, samples: Vec<(u64, f64)>,
     /// Potongan dibuat dengan encoder GPU.
-    #[serde(default)] gpu: bool }
+    #[serde(default)] gpu: bool,
+    #[serde(default)] warnings: Vec<String> }
 
 /// Ruang kosong pada disk yang memuat `path`.
 pub fn free_space(path: &Path) -> Option<u64> {
@@ -442,7 +438,7 @@ pub fn render(local: &Local, raw: &Settings, work: &Path, ctl: &Arc<Control>, pr
             if ctl.stop() { return Ok(None); }
             let free = free_space(Path::new(&st.out_dir)).unwrap_or(u64::MAX) as f64;
             if let Some(message) = disk_error(p.disk, free) { return Err(message); }
-            let f = Fixed { gpu: hardware(&p.encoder) || gpu_fail_at.is_some(), encoder: p.encoder, sequential: p.sequential, workers: p.workers, stages: format!("{} · GPU gambar: {}", p.stages, p.gpu_renderer), segment: (st.fps * 2.0).round().max(1.0) as u64, samples: p.samples };
+            let f = Fixed { gpu: hardware(&p.encoder) || gpu_fail_at.is_some(), encoder: p.encoder, warnings: p.warnings, sequential: p.sequential, workers: p.workers, stages: format!("{} · GPU gambar: {}", p.stages, p.gpu_renderer), segment: (st.fps * 2.0).round().max(1.0) as u64, samples: p.samples };
             fs::write(&fixed_file, serde_json::to_string(&f).unwrap()).map_err(|e| e.to_string())?;
             f
         }
@@ -467,6 +463,7 @@ pub fn render(local: &Local, raw: &Settings, work: &Path, ctl: &Arc<Control>, pr
     let id = local.add(&st.code, &st.project_dir);
     let sp = spec(local, &id, &st);
     let retried = AtomicU64::new(0);
+    let report = |done: u64, fps: f64, elapsed: f64, remaining: f64| Progress { done, total, fps, elapsed, eta: remaining, workers, encoder: fixed.encoder.clone(), sequential: fixed.sequential, warnings: fixed.warnings.clone() };
     let run = || -> Result<(), String> {
         let mut worker: Option<(Worker, u64)> = None; // worker dan frame yang sudah dilangkahinya
         loop {
@@ -500,7 +497,7 @@ pub fn render(local: &Local, raw: &Settings, work: &Path, ctl: &Arc<Control>, pr
                                 let spent = { let mut s = spent_cost.lock().unwrap(); *s += c; *s };
                                 let elapsed = began.elapsed().as_secs_f64();
                                 let remaining = eta(finished.load(Ordering::SeqCst) >= workers as u64, planned_all, left, spent, elapsed);
-                                progress(Progress { done: d, total, fps: d.saturating_sub(done_before) as f64 / elapsed.max(0.001), elapsed, eta: remaining, workers });
+                                progress(report(d, d.saturating_sub(done_before) as f64 / elapsed.max(0.001), elapsed, remaining));
                             }
                             Ok(false)
                         })();
@@ -520,6 +517,8 @@ pub fn render(local: &Local, raw: &Settings, work: &Path, ctl: &Arc<Control>, pr
         }
     };
     ctl.stage("render");
+    // Laporan pertama sebelum frame pertama: peringatan dan perkiraan awal langsung tampil.
+    progress(report(done_before, 0.0, 0.0, planned_all));
     let prepared = entered.elapsed().as_secs_f64();
     let outcome: Result<(), String> = std::thread::scope(|sc| {
         let hs: Vec<_> = (0..workers).map(|_| sc.spawn(|| run().inspect_err(|_| failed.store(true, Ordering::SeqCst)))).collect();
@@ -571,6 +570,7 @@ pub fn render(local: &Local, raw: &Settings, work: &Path, ctl: &Arc<Control>, pr
     let again = retried.load(Ordering::SeqCst);
     if again > 0 { notes.push(format!("{again} percobaan ulang")); }
     notes.push(fixed.stages.clone());
+    notes.extend(fixed.warnings.iter().filter(|w| w.contains("berurutan") || w.contains("tanpa GPU")).cloned());
     if st.preset == "adobe" && fs::metadata(&out).map(|m| m.len() as f64 > 3.9e9).unwrap_or(false) { notes.push("PERINGATAN: di atas 3,9 GB".into()); }
     if st.ai_code { notes.push("Centang label AI saat mengunggah".into()); }
     let _ = fs::remove_dir_all(work);
@@ -686,11 +686,5 @@ mod tests {
         let mut m = 0;
         assert!(with_retry::<()>(2, |_| { m += 1; Err("x".into()) }).is_err());
         assert_eq!((n, m), (3, 3));
-    }
-    #[test] fn kunci_kalibrasi_abaikan_nama() {
-        let a = Settings { code: "a".into(), ..Default::default() };
-        let mut b = a.clone(); b.name = "lain".into();
-        assert_eq!(plan_key(&a), plan_key(&b));
-        b.fps = 60.0; assert_ne!(plan_key(&a), plan_key(&b));
     }
 }
