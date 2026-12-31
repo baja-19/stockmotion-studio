@@ -565,10 +565,11 @@ pub fn job_update(app: S, id: i64, settings: Settings) -> Result<(), String> {
     engine::normalize(&settings)?;
     if app.controls.lock().unwrap().contains_key(&id) { return Err("Job ini sedang dirender. Jeda dulu.".into()); }
     let text = serde_json::to_string(&settings).map_err(|e| e.to_string())?;
+    let old: Option<Settings> = app.db.with(|c| c.query_row("SELECT settings FROM jobs WHERE id=?", [id], |r| r.get::<_, String>(0))).ok().and_then(|t| serde_json::from_str(&t).ok());
     let n = app.db.with(|c| c.execute("UPDATE jobs SET settings=?, name=?, status='antre', message='' WHERE id=? AND status IN ('antre','jeda','gagal')", params![text, settings.name, id]))?;
     if n == 0 { return Err("Job ini sudah tidak bisa diubah.".into()); }
-    // Potongan lama dibuat dengan pengaturan lama.
-    let _ = std::fs::remove_dir_all(app.data.join("work").join(id.to_string()));
+    // Potongan lama tetap dipakai bila yang berubah hanya folder atau nama.
+    if old.is_none_or(|o| engine::plan_key(&o) != engine::plan_key(&settings)) { let _ = std::fs::remove_dir_all(app.data.join("work").join(id.to_string())); }
     let _ = app.wake.send(());
     Ok(())
 }

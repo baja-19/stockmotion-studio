@@ -76,6 +76,29 @@ test('F-02 pilih CPU: potongan GPU disimpan sampai hasil CPU jadi', () => {
   ok(!fs.existsSync(done.work), 'folder kerja tidak dibersihkan');
 });
 
+test('F-03 disk kurang saat Lanjut: pesan sebelum render, potongan tetap ada', () => {
+  render('disk', ['--jeda-di', '45']);
+  const before = segments(path.join(dir, 'disk-kerja')).length;
+  const r = render('disk', [], { SM_FREE_BYTES: '1000' });
+  ok(before >= 2 && r.status !== 0 && !r.video && r.text.includes('Ruang disk kurang') && !r.text.includes('/80 '), r.text);
+  ok(segments(r.work).length === before, 'potongan hilang');
+});
+
+test('F-03 disk kurang saat pindah ke CPU: pesan sebelum render, potongan GPU tetap ada', () => {
+  render('pindah', [], { SM_GPU_FAIL_AT: '40' }, false);
+  const before = segments(path.join(dir, 'pindah-kerja')).length;
+  const r = render('pindah', [], { SM_FREE_BYTES: '1000' });
+  ok(before === 2 && r.status !== 0 && !r.video && r.text.includes('Ruang disk kurang') && !r.text.includes('/80 '), r.text);
+  ok(segments(r.work).length === before, 'potongan GPU hilang');
+});
+
+test('F-03 disk kurang sebelum Gabung: potongan disimpan, lalu bisa dilanjutkan', () => {
+  const r = render('gabung', [], { SM_FREE_JOIN: '1000' });
+  ok(r.status !== 0 && !r.video && r.text.includes('Ruang disk kurang') && segments(r.work).length === 4, r.text);
+  const again = render('gabung');
+  ok(again.status === 0 && frames(again.video).join() === frames(reference.video).join(), again.text);
+});
+
 test('S-01 cek satu file dari baris perintah', () => {
   const r = cp.spawnSync(bin, ['cli', '--cek', reference.video], { encoding: 'utf8' });
   ok(r.status === 1 && /GAGAL\s+Resolusi\s+640×360/.test(r.stdout) && /LULUS\s+Jumlah frame\s+80 dari 80/.test(r.stdout) && r.stdout.includes('HASIL: Gagal'), r.stdout);

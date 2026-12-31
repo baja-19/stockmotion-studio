@@ -142,6 +142,13 @@ fn random_access_ok(a: &mut Worker, b: &mut Worker, st: &Settings) -> Result<boo
     Ok(true)
 }
 
+/// Semua pengaturan yang memengaruhi isi potongan (nama dan folder tidak).
+pub fn plan_key(raw: &Settings) -> String {
+    let mut k = normalize(raw).unwrap_or_else(|_| raw.clone());
+    k.name.clear(); k.out_dir.clear(); k.ai_code = false; k.preset.clear();
+    serde_json::to_string(&k).unwrap_or_default()
+}
+
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Plan {
@@ -330,13 +337,33 @@ pub struct Output { pub path: PathBuf, pub info: String, pub seconds: f64,
 struct Fixed { encoder: String, sequential: bool, workers: u32, stages: String, segment: u64, samples: Vec<(u64, f64)>,
     /// Potongan dibuat dengan encoder GPU.
     #[serde(default)] gpu: bool,
-    #[serde(default)] warnings: Vec<String> }
+    #[serde(default)] warnings: Vec<String>,
+    /// Perkiraan ruang disk seluruh render (potongan dan file akhir).
+    #[serde(default)] disk: f64 }
 
 /// Ruang kosong pada disk yang memuat `path`.
-pub fn free_space(path: &Path) -> Option<u64> {
+pub fn free_space(path: &Path) -> Option<u64> { volume(path).map(|v| v.1) }
+
+/// Drive yang memuat `path`: titik pasang dan ruang kosongnya.
+fn volume(path: &Path) -> Option<(PathBuf, u64)> {
     let full = std::fs::canonicalize(path).ok()?.to_string_lossy().trim_start_matches(r"\\?\").to_string();
     sysinfo::Disks::new_with_refreshed_list().iter().filter(|d| full.starts_with(&*d.mount_point().to_string_lossy()))
-        .max_by_key(|d| d.mount_point().as_os_str().len()).map(|d| d.available_space())
+        .max_by_key(|d| d.mount_point().as_os_str().len()).map(|d| (d.mount_point().to_path_buf(), d.available_space()))
+}
+
+/// F-03: cek folder kerja (potongan) dan folder hasil (file akhir); keduanya bisa beda drive.
+/// `fake` adalah nama variabel uji untuk memalsukan ruang kosong.
+fn check_disk(work: &Path, out_dir: &Path, segments: f64, output: f64, fake: &str) -> Result<(), String> {
+    let pretend: Option<u64> = std::env::var(fake).ok().and_then(|v| v.parse().ok());
+    let look = |p: &Path| volume(p).map(|(mount, free)| (mount, pretend.unwrap_or(free) as f64))
+        .unwrap_or_else(|| (p.to_path_buf(), pretend.map_or(f64::MAX, |v| v as f64)));
+    let (w, o) = (look(work), look(out_dir));
+    let checks = if w.0 == o.0 { vec![("folder hasil", out_dir, segments + output, o.1)] }
+        else { vec![("folder kerja", work, segments, w.1), ("folder hasil", out_dir, output, o.1)] };
+    for (label, path, need, free) in checks {
+        if let Some(message) = disk_error(need, free) { return Err(format!("{message} ({label}: {})", path.display())); }
+    }
+    Ok(())
 }
 
 /// Batas nama file CSV Adobe Stock, sudah termasuk ekstensi.
@@ -441,9 +468,7 @@ pub fn render(local: &Local, raw: &Settings, work: &Path, ctl: &Arc<Control>, pr
                 Err(e) => return Err(e),
             } };
             if ctl.stop() { return Ok(None); }
-            let free = free_space(Path::new(&st.out_dir)).unwrap_or(u64::MAX) as f64;
-            if let Some(message) = disk_error(p.disk, free) { return Err(message); }
-            let f = Fixed { gpu: hardware(&p.encoder) || gpu_fail_at.is_some(), encoder: p.encoder, warnings: p.warnings, sequential: p.sequential, workers: p.workers, stages: format!("{} · GPU gambar: {}", p.stages, p.gpu_renderer), segment: (st.fps * 2.0).round().max(1.0) as u64, samples: p.samples };
+            let f = Fixed { disk: p.disk, gpu: hardware(&p.encoder) || gpu_fail_at.is_some(), encoder: p.encoder, warnings: p.warnings, sequential: p.sequential, workers: p.workers, stages: format!("{} · GPU gambar: {}", p.stages, p.gpu_renderer), segment: (st.fps * 2.0).round().max(1.0) as u64, samples: p.samples };
             fs::write(&fixed_file, serde_json::to_string(&f).unwrap()).map_err(|e| e.to_string())?;
             f
         }
@@ -455,6 +480,10 @@ pub fn render(local: &Local, raw: &Settings, work: &Path, ctl: &Arc<Control>, pr
     let seg_frames = |i: u64| fixed.segment.min(total - i * fixed.segment);
     let pending: VecDeque<u64> = (0..count).filter(|i| !seg_path(*i).exists()).collect();
     let done_before: u64 = (0..count).filter(|i| seg_path(*i).exists()).map(seg_frames).sum();
+    let segment_bytes = || (0..count).filter_map(|i| fs::metadata(seg_path(i)).ok()).map(|m| m.len()).sum::<u64>() as f64;
+    // Saat mulai dan saat Lanjut: perkiraan dari rencana, atau dari potongan yang sudah jadi bila lebih besar.
+    let disk = fixed.disk.max(if done_before > 0 { segment_bytes() / done_before as f64 * total as f64 * 2.2 } else { 0.0 });
+    check_disk(work, Path::new(&st.out_dir), disk * 0.5 * (total - done_before) as f64 / total.max(1) as f64, disk * 0.5, "SM_FREE_BYTES")?;
     let workers = if fixed.sequential { 1 } else { fixed.workers.min(pending.len().max(1) as u32).max(1) };
     let planned = |i: u64| -> f64 { (0..seg_frames(i)).map(|k| cost_at(&fixed.samples, start + i * fixed.segment + k)).sum() };
     let remaining_cost = Mutex::new(pending.iter().map(|i| planned(*i)).sum::<f64>());
@@ -545,6 +574,8 @@ pub fn render(local: &Local, raw: &Settings, work: &Path, ctl: &Arc<Control>, pr
     }
     if (0..count).any(|i| !seg_path(i).exists()) { return Ok(None); }
 
+    // Sebelum Gabung: ukuran potongan sudah pasti. Potongan tetap disimpan bila ruang kurang.
+    check_disk(work, Path::new(&st.out_dir), 0.0, segment_bytes() * if st.format == "png-seq" { 2.0 } else { 1.05 }, "SM_FREE_JOIN")?;
     ctl.stage("gabung");
     let rendered = entered.elapsed().as_secs_f64();
     let list = work.join("list.txt");
@@ -658,6 +689,13 @@ pub fn loop_check(local: &Local, raw: &Settings) -> Result<Loop, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn f03_ganti_folder_hasil_tidak_membuang_potongan() {
+        let a = Settings::default();
+        assert_eq!(plan_key(&a), plan_key(&Settings { out_dir: "lain".into(), ..a.clone() }));
+        assert_ne!(plan_key(&a), plan_key(&Settings { duration: a.duration + 1.0, ..a.clone() }));
+    }
 
     #[test]
     fn k02_video_pendek_memakai_rencana_sebelum_potongan_pertama_selesai() {
