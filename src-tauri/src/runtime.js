@@ -34,6 +34,15 @@
   const errors = [];
   const report = (m) => { errors.push(m); if (parent !== window) parent.postMessage({ error: m }, '*'); };
   window.addEventListener('error', (e) => report((e.message || 'Gagal memuat') + (e.lineno ? ' (baris ' + e.lineno + ')' : '')));
+  /* W-03: kebijakan halaman memblokir semua alamat luar. Laporkan dan hentikan render, jangan diam. */
+  document.addEventListener('securitypolicyviolation', (e) => {
+    const u = e.blockedURI;
+    if (!/^(https?|wss?):/i.test(u) || u.startsWith(location.origin + '/')) return;
+    const m = 'Kode memuat berkas dari internet: ' + u;
+    if (errors.includes(m)) return;
+    errors.unshift(m); // sebab paling awal, di atas error turunan seperti "THREE is not defined"
+    if (parent !== window) parent.postMessage({ error: m }, '*');
+  });
   const line = (e) => { const l = /:(\d+):\d+\)?$/m.exec(e.stack || ''); return l ? ' (baris ' + l[1] + ')' : ''; };
   const guard = (fn) => { try { fn(); } catch (e) { report(String(e.message || e) + line(e)); } };
   const born = new WeakMap(), known = new Set();
@@ -118,7 +127,11 @@
       const x = g.getExtension('WEBGL_debug_renderer_info');
       return String(g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER));
     },
-    async info() { await init(); return JSON.stringify({ duration: Number(window.motion && window.motion.duration) || 0, scripted, contract: !!(window.motion && window.motion.renderFrame), media: !!document.querySelector('video,audio'), errors: errors.slice(0, 5) }); },
+    async info() {
+      await init();
+      await new Promise((r) => realTimeout(r, 0)); // beri kesempatan laporan blokir yang masih antre
+      return JSON.stringify({ duration: Number(window.motion && window.motion.duration) || 0, scripted, contract: !!(window.motion && window.motion.renderFrame), media: !!document.querySelector('video,audio'), errors: errors.slice(0, 5) });
+    },
   };
   let chain = Promise.resolve(), shown = 0;
   /* Kode tanpa renderFrame (atau yang menyimpan keadaan) dilangkahi frame demi frame, sama seperti saat render. */

@@ -65,7 +65,7 @@ function sync() {
   CHECK.forEach((k) => { $(k).checked = st[k]; });
   Editor.set(st.code);
 }
-function changed() { clearTimeout(paramTimer); paramTimer = setTimeout(showParams, 400); nameHint(); loopResult = null; sequential = false; $('status').replaceChildren(); validate(); Editor.mark(0); adobe(); clearTimeout(timer); timer = setTimeout(reload, 700); errorBar(); }
+function changed() { clearTimeout(paramTimer); paramTimer = setTimeout(showParams, 400); nameHint(); loopResult = null; sequential = false; $('status').replaceChildren(); validate(); Editor.mark(0); adobe(); clearTimeout(timer); timer = setTimeout(reload, 700); errorBar(); netError = ''; }
 async function reload() {
   url = await call('save', { settings: settings() });
   t = 0; $('scrub').value = 0; frame();
@@ -96,7 +96,14 @@ const seek = (v) => {
   $('time').textContent = `${at.toFixed(2)} / ${st.duration} dtk · frame ${Math.round(at * st.fps)}`;
 };
 const showError = (text) => { errorBar(text); const m = /\(baris (\d+)\)/.exec(text); if (m) Editor.mark(Number(m[1])); };
-window.addEventListener('message', (e) => { if (e.data?.error) showError(String(e.data.error)); });
+/* W-03: laporan dari pratinjau. Sebab "berkas dari internet" tidak boleh tertimpa error turunannya. */
+let netError = '';
+window.addEventListener('message', (e) => {
+  if (!e.data?.error) return;
+  const m = String(e.data.error);
+  if (m.includes('dari internet')) netError = m; else if (netError) return;
+  showError(m);
+});
 window.addEventListener('resize', frame);
 
 $('scrub').oninput = () => { stopPlaying(); const v = Number($('scrub').value); const back = stateful() && frameTime(v) < shownAt; t = v; back ? frame() : seek(t); };

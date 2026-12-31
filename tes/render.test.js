@@ -113,6 +113,27 @@ test('W-04 crypto ikut seed: dua render identik, seed lain berbeda', () => {
   ok(a !== hasil('w04c', '8'), 'seed berbeda menghasilkan video yang sama');
 });
 
+// W-03: satu kode per kasus, dirender 1 detik.
+function short(name, html) {
+  const file = path.join(dir, name + '.html'), out = path.join(dir, name);
+  fs.writeFileSync(file, html);
+  const r = cp.spawnSync(bin, ['cli', file, '--res', '640x360', '--fps', '5', '--durasi', '1', '--cpu', '--out', out, '--kerja', out + '-kerja'], { encoding: 'utf8' });
+  return { status: r.status, text: r.stdout + r.stderr, done: fs.existsSync(out) && fs.readdirSync(out).some((f) => f.endsWith('.mp4')) };
+}
+const draw = (extra, body = '') => `<canvas></canvas>${extra}<script>const c=document.querySelector("canvas"),x=c.getContext("2d");window.motion={duration:1,setup(w,h){c.width=w;c.height=h},renderFrame(t){x.fillStyle="#123";x.fillRect(0,0,c.width,c.height);x.fillStyle="#fc0";x.fillRect(t*100,80,60,60);${body}}}</script>`;
+const CDN = 'https://cdnjs.cloudflare.com/ajax/libs';
+for (const [name, html, url] of [
+  ['w03-canvas', draw(`<script src="${CDN}/three.js/r128/three.min.js"></script>`), 'three.min.js'],
+  ['w03-gsap', `<div id="a">x</div><script src="${CDN}/gsap/3.12.2/gsap.min.js"></script><script>gsap.to("#a",{x:300,duration:1});</script>`, 'gsap.min.js'],
+  ['w03-font', draw('<link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto">'), 'fonts.googleapis.com'],
+  ['w03-fetch', draw('<script>fetch("https://example.com/data.json").catch(()=>{});</script>'), 'example.com'],
+  ['w03-nanti', draw('', 'if(t>0.7&&!window.z){window.z=new Image();z.src="https://example.com/akhir.png"}'), 'akhir.png'],
+]) {
+  test(`${name}: berkas dari internet menghentikan render dengan alamatnya`, () => {
+    const r = short(name, html);
+    ok(r.status !== 0 && !r.done && r.text.includes('Kode memuat berkas dari internet: https://') && r.text.includes(url), r.text);
+  });
+}
 test('S-01 cek satu file dari baris perintah', () => {
   const r = cp.spawnSync(bin, ['cli', '--cek', reference.video], { encoding: 'utf8' });
   ok(r.status === 1 && /GAGAL\s+Resolusi\s+640×360/.test(r.stdout) && /LULUS\s+Jumlah frame\s+80 dari 80/.test(r.stdout) && r.stdout.includes('HASIL: Gagal'), r.stdout);

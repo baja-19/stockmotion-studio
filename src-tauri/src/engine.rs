@@ -447,6 +447,8 @@ fn pipe(w: &mut Worker, st: &Settings, encoder: &str, from: u64, n: u64, out: &P
                 if stop() { break; }
                 for k in 0..st.subframes { if tx.send(w.frame(time_of(st, f, k))?).is_err() { return Ok(()); } }
             }
+            // W-03: laporan blokir dari frame terakhir masih antre saat frame itu selesai ditangkap.
+            if !stop() { w.info()?; }
             Ok(())
         })();
         drop(tx);
