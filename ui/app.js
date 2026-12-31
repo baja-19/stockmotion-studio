@@ -217,9 +217,15 @@ $('render').onclick = async () => {
 };
 
 /* Kode tiap job diingat, agar pratinjau tahu bila render menemukan animasi yang harus digambar berurutan. */
+/* F-09: ProRes 422 HQ berbitrate tetap (sekitar 220 Mbps di 1080p30), jadi batas 3,9 GB Adobe bisa diperkirakan sebelum render. */
+const proresBytes = (s) => 3.54 * s.width * s.height * s.fps * s.duration / 8;
 async function enqueue() {
-  const s = settings(), id = await call('enqueue', { settings: s });
+  const s = settings();
+  if (s.preset === 'adobe' && s.format === 'mov-prores422' && proresBytes(s) > 3.9e9
+    && !(await dialog.confirm(`"${s.name}" dengan ProRes 422 HQ bisa mencapai sekitar ${size(proresBytes(s))}, di atas batas Adobe 3,9 GB. Tetap render?`))) return false;
+  const id = await call('enqueue', { settings: s });
   codeOf[id] = s.code;
+  return true;
 }
 const RUNNING = ['kalibrasi', 'render', 'gabung'];
 let lastList = [];

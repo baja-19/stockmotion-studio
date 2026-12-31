@@ -130,6 +130,19 @@ const ok = (cond, message) => { if (!cond) throw new Error(message); };
     ok(await page.textContent('#render') !== 'Menambahkan…', 'label tidak kembali');
   });
 
+  await test('F-09 ProRes di atas 3,9 GB: diperingatkan sebelum render dan bisa dibatalkan', async () => {
+    const pick = (id, v) => page.evaluate(([i, x]) => { const e = document.getElementById(i); e.value = x; e.dispatchEvent(new Event('change')); }, [id, v]);
+    await pick('preset', 'adobe'); await pick('format', 'mov-prores422'); await pick('duration', '60');
+    await page.waitForSelector('#render:enabled');
+    await page.evaluate(() => { window.__state.calls.length = 0; window.__asked = ''; window.__TAURI__.dialog.confirm = async (m) => { window.__asked = m; return window.__state.confirm; }; window.__state.confirm = false; });
+    await page.click('#render'); await page.waitForTimeout(700);
+    ok((await page.evaluate(() => window.__asked)).includes('3,9 GB'), 'tidak ada peringatan');
+    ok((await calls(page, 'enqueue')).length === 0, 'tetap masuk antrean setelah Batal');
+    await page.evaluate(() => { window.__state.confirm = true; });
+    await page.click('#render'); await page.waitForTimeout(700);
+    ok((await calls(page, 'enqueue')).length === 1, 'tidak masuk antrean setelah setuju');
+  });
+
   await page.close(); page = await open();
   const job = (id, status, actions, message = '') => ({ id, name: 'job' + id, status, actions, message, output: '/tmp/hasil/ombak.mp4' });
   await test('S-03 tombol sesuai keadaan job dan perintahnya', async () => {
