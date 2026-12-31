@@ -3,6 +3,7 @@
 ## Belum dirilis
 
 ### Perubahan
+- Workflow `windows-validation.yml` menjalankan tes W-P0, Playwright Edge, ZIP, dan WebView2 pada setiap pull request menuju `main` (menunggu eksekusi CI pertama).
 - `BACA-DULU.md` menunjuk `docs/PRD-Windows.md` sebagai prioritas kerja; rencana lama di `PRD-UPGRADE.md` tetap dipertahankan dan ditunda.
 - `crypto.getRandomValues` dan `crypto.randomUUID` kini ikut seed, sehingga render bisa diulang (W-04).
 - Unduhan FFmpeg menampilkan kemajuan, dicoba ulang 3 kali, dan disimpan di `%LOCALAPPDATA%\StockMotion` agar versi baru tidak mengunduh ulang (W-02).

@@ -125,16 +125,18 @@ Sebelum itu, catatan rilis menulis "belum diuji di laptop".
 | --- | --- | --- |
 | W-01 | Sebagian | Uji otomatis lokal lulus: K-01 1080p30, render 4K60 10 detik, pengukuran CPU/GPU, fallback CPU, dan Recycle Bin. Bukti anonim ada di `hasil-uji/`. Uji manual lewat `JALANKAN.bat`, tombol Jeda/Batal, tutup-buka, dan lanjut dari jendela masih menunggu pemilik. |
 | W-02 | Lulus tes otomatis lokal | 4/4 tes Windows PowerShell 5.1; pemutusan koneksi disimulasikan oleh server lokal. FFmpeg/FFprobe asli b6.1.1 juga diunduh, checksum diverifikasi, dan executable dijalankan. Putusnya internet sungguhan belum diuji. |
-| W-03 | Lulus pada jalur render CLI | Render Windows ditolak bila CDN gagal; URL muncul di pesan dan tidak ada MP4 akhir. Tes tampilan pratinjau Playwright sudah ditulis, tetapi belum dijalankan lokal. |
+| W-03 | Lulus pada jalur render CLI; pratinjau menunggu CI | Render Windows ditolak bila CDN gagal; URL muncul di pesan dan tidak ada MP4 akhir. Tes UI Playwright untuk pratinjau masuk `tes/ui.test.js`; workflow `windows-validation.yml` disiapkan untuk runner Windows, belum dijalankan. |
 | W-04 | Lulus tes render Windows | Render 15/15 mencakup dua render dengan seed sama yang identik dan seed berbeda yang menghasilkan keluaran berbeda. |
-| W-05 | Lulus pada rencana render CLI | Peringatan video/audio dan Web Worker muncul pada estimasi sebelum render. Tes tampilan pratinjau Playwright sudah ditulis, tetapi belum dijalankan lokal. |
-| W-16 | Lulus lokal, runner CI belum | Paket ZIP lokal lolos checksum, ekstraksi ke path berspasi, pemasangan FFmpeg dari dalam ZIP, dan render contoh 640×360, 10 frame. ZIP lokal dibuat dari struktur paket hasil build; alur pembungkus 7-Zip di runner belum dijalankan. |
-| W-17 | Lulus lokal, runner CI belum | Executable dari ZIP hasil ekstraksi membuka jendela `StockMotion Studio 0.9.7`, child control `WRY_WEBVIEW` ditemukan, proses browser dan renderer WebView2 terdeteksi, lalu aplikasi menutup normal. Runner GitHub belum dijalankan. |
+| W-05 | Lulus pada rencana render CLI; pratinjau menunggu CI | Peringatan video/audio dan Web Worker muncul pada estimasi sebelum render. Tes UI Playwright masuk `tes/ui.test.js`; workflow `windows-validation.yml` disiapkan untuk runner Windows, belum dijalankan. |
+| W-16 | Lulus lokal, runner CI menunggu PR | Paket ZIP lokal lolos checksum, ekstraksi ke path berspasi, pemasangan FFmpeg dari dalam ZIP, dan render contoh 640×360, 10 frame. Workflow `windows-validation.yml` akan membungkus dan menguji ZIP pada runner Windows; belum dijalankan. |
+| W-17 | Lulus lokal, runner CI menunggu PR | Executable dari ZIP hasil ekstraksi membuka jendela `StockMotion Studio 0.9.7`, child control `WRY_WEBVIEW` ditemukan, proses browser dan renderer WebView2 terdeteksi, lalu aplikasi menutup normal. Workflow `windows-validation.yml` akan mengulang tes pada runner Windows; belum dijalankan. |
 | W-08 | Pengukuran lokal selesai; keputusan bawaan belum diubah | h264_amf: 78,0 dtk, 7,1 MB, SSIM 0,9951. CPU libx264: 95,0 dtk, 3,0 MB, SSIM 0,9955. GPU 17,9% lebih cepat; selisih SSIM 0,0004. Hasil ukur mendukung GPU sebagai bawaan pada adegan/laptop ini; perubahan default menunggu urutan W-P0 dan keputusan rilis. |
 | W-06, W-07, W-09 sampai W-15 | Belum dikerjakan | Menunggu penyelesaian W-P0 dan uji manual pemilik. |
 
 ### Catatan batas uji
 
 Tes render Windows: 15/15. Unit test Rust release: 44/44. Build release Windows berhasil. Tes Playwright belum dijalankan lokal karena dependensinya tidak tersedia dan tidak dipasang. Tes W-16/W-17 di workflow GitHub Windows masih menunggu commit didorong dan pipeline berjalan.
+
+Workflow `.github/workflows/windows-validation.yml` memvalidasi W-02 sampai W-05, UI Playwright, W-16, dan W-17 untuk setiap PR menuju `main`. Workflow baru disiapkan; status CI tetap menunggu PR pertama.
 
 Runner Windows dan uji CLI tidak menggantikan daftar uji manual pemilik; aplikasi belum boleh disebut "lancar di Windows" sampai W-01 dan seluruh syarat rilis terpenuhi.

@@ -1,0 +1,107 @@
+name: Verifikasi Windows
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-validation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: W-02 tes retry, pemulihan, cache, dan checksum
+        run: node tes/ffmpeg-download.test.js
+
+      - name: Unduh FFmpeg dan periksa checksum asli
+        shell: pwsh
+        run: |
+          ./ambil-ffmpeg.ps1
+          "$PWD\bin" >> $env:GITHUB_PATH
+
+      - name: Build Windows release
+        working-directory: src-tauri
+        run: cargo build --release --locked
+
+      - name: Tes Rust
+        working-directory: src-tauri
+        run: cargo test --release --locked
+
+      - name: Tes render (W-03/W-04/W-05 CLI dan regresi)
+        shell: pwsh
+        run: |
+          $env:SM_BIN = (Resolve-Path 'src-tauri\target\release\stockmotion.exe').Path
+          node tes/render.test.js
+
+      - name: Tes UI Edge (termasuk W-03/W-05 pratinjau)
+        shell: pwsh
+        run: |
+          Push-Location tes
+          try {
+            $env:PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = '1'
+            npm ci --no-audit --no-fund
+          } finally { Pop-Location }
+          $env:SM_CHANNEL = 'msedge'
+          $env:SM_BIN = (Resolve-Path 'src-tauri\target\release\stockmotion.exe').Path
+          node tes/ui.test.js
+
+      - name: Tes parameter dan kontras
+        run: |
+          node tes/params.test.js
+          node tes/kontras.test.js
+
+      - name: Bungkus ZIP dan checksum untuk W-16/W-17
+        shell: pwsh
+        run: |
+          $version = node -p "require('./src-tauri/tauri.conf.json').version"
+          $name = "StockMotion-Studio-v$version-windows-x64"
+          $package = Join-Path $PWD "dist\$name"
+          New-Item -ItemType Directory -Force (Join-Path $package 'bin') | Out-Null
+          Copy-Item 'src-tauri\target\release\stockmotion.exe' (Join-Path $package 'bin\StockMotion.exe')
+          Get-ChildItem 'src-tauri\target\release' -Filter '*.dll' -File | Copy-Item -Destination (Join-Path $package 'bin')
+          Copy-Item JALANKAN.bat,PASANG-FFMPEG.bat,CEK-VIDEO.bat,UJI-*.bat,ambil-ffmpeg.ps1,BACA-DULU.md $package
+          Copy-Item -Recurse contoh $package
+          $zip = Join-Path $PWD "dist\$name.zip"
+          Push-Location (Join-Path $PWD 'dist')
+          try { & 7z a -tzip "$name.zip" $name } finally { Pop-Location }
+          if ($LASTEXITCODE -ne 0) { throw 'Gagal membuat ZIP paket Windows' }
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $name.zip" | Set-Content -Encoding ascii "$zip.sha256"
+          "VERSION=$version" | Out-File -Append $env:GITHUB_ENV -Encoding utf8
+          "PACKAGE=$zip" | Out-File -Append $env:GITHUB_ENV -Encoding utf8
+
+      - name: W-16 ekstrak ZIP, instal FFmpeg dari ZIP, dan render contoh
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP ("StockMotion ZIP Test with spaces-" + $env:GITHUB_RUN_ID + "-" + $env:GITHUB_RUN_ATTEMPT)
+          ./tes/zip-smoke.ps1 -Version $env:VERSION -DestinationRoot $root
+
+      - name: W-17 buka aplikasi asli dan verifikasi WebView2
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP ("StockMotion ZIP Test with spaces-" + $env:GITHUB_RUN_ID + "-" + $env:GITHUB_RUN_ATTEMPT)
+          $app = Join-Path $root ("StockMotion-Studio-v" + $env:VERSION + "-windows-x64")
+          ./tes/window-smoke.ps1 -AppDirectory $app
+
+      - name: Simpan paket dan checksum sebagai artefak CI
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: StockMotion-Windows-${{ github.sha }}
+          path: |
+            dist/*.zip
+            dist/*.zip.sha256
+          if-no-files-found: ignore
+          retention-days: 7
