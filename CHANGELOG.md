@@ -1,18 +1,24 @@
 # Catatan perubahan
 
-## Belum dirilis
+## 0.9.8 (1 Januari 2027)
+
+Rilis ini mengerjakan W-P0 di `docs/PRD-Windows.md`, kecuali uji di laptop (W-01). **Belum diuji di laptop.**
 
 ### Perubahan
-- `crypto.getRandomValues` dan `crypto.randomUUID` kini ikut seed, sehingga render bisa diulang (W-04).
+- Kode yang memuat berkas dari internet (CDN, Google Fonts, fetch) tidak lagi selesai diam-diam: alamatnya disebut di pratinjau dan render dihentikan (W-03).
+- Web Worker, video, dan audio diperingatkan di pratinjau, dan ditanyakan dulu sebelum masuk antrean (W-05).
+- `crypto.getRandomValues` dan `crypto.randomUUID` ikut seed, sehingga render bisa diulang (W-04).
 - Unduhan FFmpeg menampilkan kemajuan, dicoba ulang 3 kali, dan disimpan di `%LOCALAPPDATA%\StockMotion` agar versi baru tidak mengunduh ulang (W-02).
+- Sebelum rilis terbit, ZIP jadi diekstrak di runner Windows: contoh dirender dan jendela asli dibuka lalu ditutup (W-16, W-17).
 
-### Hasil uji (laptop Windows 11, 2 inti, GPU AMD)
-- cargo test 44/44, tes render 12/12 (termasuk tes W-04), tes antarmuka 25/25, parameter dan kontras lulus.
-- Unduhan FFmpeg: unduh baru, pakai cache, cache rusak diunduh ulang, checksum salah ditolak.
+### Hasil uji (Linux, 2 inti, tanpa GPU, encoder CPU)
+- cargo test 44/44, tes render 22/22, tes antarmuka 27/27, parameter dan kontras lulus.
+- Hasil uji di runner GitHub Windows ada di bagian bawah catatan rilis.
 
-### Belum diuji
-- Internet yang benar-benar putus di tengah unduhan.
-- Jendela aplikasi asli: render, jeda, tutup, lanjut (W-01).
+### Belum diuji atau belum ditangani
+- Laptop pemilik (W-01): jendela, render, jeda, tutup, lanjut.
+- Internet yang benar-benar putus di tengah unduhan FFmpeg.
+- Gambar bergerak (GIF, APNG, WebP) di elemen `<img>` belum diperiksa dan belum diperingatkan.
 
 ## 0.9.7 (31 Desember 2026)
 
