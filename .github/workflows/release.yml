@@ -133,6 +133,19 @@ jobs:
           7z a -tzip "$name.zip" "$name"
           sha256sum "$name.zip" > "$name.zip.sha256"
 
+      # W-16 dan W-17: berkas yang akan diterbitkan diekstrak lalu diuji seperti dipakai pemilik.
+      - name: Uji ZIP jadi dan jendela asli
+        if: steps.versi.outputs.buat == 'true'
+        timeout-minutes: 20
+        env:
+          V: ${{ steps.versi.outputs.v }}
+        run: |
+          name="StockMotion-Studio-v$V-windows-x64"
+          (cd dist && sha256sum -c "$name.zip.sha256")
+          folder="$RUNNER_TEMP/uji zip (1)"
+          7z x "dist/$name.zip" -o"$folder" > /dev/null
+          NODE_PATH="$(cygpath -w "$PWD/tes/node_modules")" node tes/zip.test.js "$folder/$name" "$V"
+
       - name: Terbitkan rilis
         if: steps.versi.outputs.buat == 'true'
         env:
@@ -145,9 +158,9 @@ jobs:
           ---
           Berkas ini **tidak ditandatangani**, jadi Windows SmartScreen bisa memberi peringatan.
 
-          **Diuji di runner GitHub** (Windows, tanpa GPU) pada commit ${GITHUB_SHA::7}: cargo test, tes render, antarmuka, parameter, dan kontras lulus.
+          **Diuji di runner GitHub** (Windows, tanpa GPU) pada commit ${GITHUB_SHA::7}: cargo test, tes render, antarmuka, parameter, kontras, render dari ZIP jadi, dan buka-tutup jendela asli lulus.
 
-          **Diuji di laptop:** berkas rilis ini belum diuji.
+          **Diuji di laptop:** berkas rilis ini belum diuji di laptop.
 
           Cara pakai: ekstrak ke folder baru, lalu klik dua kali JALANKAN.bat (FFmpeg diunduh saat pertama dipakai).
           EOF
