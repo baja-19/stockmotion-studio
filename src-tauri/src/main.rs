@@ -98,6 +98,7 @@ fn cli(a: &[String]) -> i32 {
         let c2 = ctl.clone();
         let r = engine::render(&local, &st, &work, &ctl, &|p| {
             if stop > 0 && p.done >= stop { c2.pause.store(true, std::sync::atomic::Ordering::SeqCst); }
+            if p.done == 0 { for w in p.warnings.iter().filter(|w| w.contains("tidak bisa dikendalikan")) { println!("PERINGATAN: {w}"); } }
             if p.done % 60 == 0 || p.done == p.total || p.done == p.total / 10 { println!("{}/{} {:.2} fps sisa {:.0} dtk ({} worker)", p.done, p.total, p.fps, p.eta, p.workers); }
         }, None)?;
         match r { Some(o) => println!("SELESAI {} | {} | {:.1} dtk", o.path.display(), o.info, o.seconds), None => println!("DIJEDA") }

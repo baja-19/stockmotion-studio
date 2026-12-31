@@ -43,6 +43,16 @@
     errors.unshift(m); // sebab paling awal, di atas error turunan seperti "THREE is not defined"
     if (parent !== window) parent.postMessage({ error: m }, '*');
   });
+  /* W-05: yang waktunya tidak bisa dikendalikan jam virtual diperingatkan, tidak didiamkan. */
+  const risks = new Set();
+  const risk = (m) => { if (risks.has(m)) return; risks.add(m); if (parent !== window) parent.postMessage({ risk: m }, '*'); };
+  const WORKER = 'Kode memakai Web Worker: waktunya tidak bisa dikendalikan, hasilnya bisa salah atau tidak bergerak.';
+  const MEDIA = 'Kode memakai video atau audio: waktunya tidak bisa dikendalikan, hasilnya bisa salah.';
+  const watch = (name, m) => { const Real = window[name]; if (Real) window[name] = class extends Real { constructor(...x) { risk(m); super(...x); } }; };
+  watch('Worker', WORKER); watch('SharedWorker', WORKER); watch('Audio', MEDIA); watch('AudioContext', MEDIA); watch('webkitAudioContext', MEDIA);
+  const realPlay = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function (...x) { risk(MEDIA); return realPlay.apply(this, x); };
+  const mediaInPage = () => { if (document.querySelector('video,audio')) risk(MEDIA); };
   const line = (e) => { const l = /:(\d+):\d+\)?$/m.exec(e.stack || ''); return l ? ' (baris ' + l[1] + ')' : ''; };
   const guard = (fn) => { try { fn(); } catch (e) { report(String(e.message || e) + line(e)); } };
   const born = new WeakMap(), known = new Set();
@@ -52,6 +62,7 @@
   const init = () => ready || (ready = (async () => {
     if (document.readyState !== 'complete') await new Promise((r) => window.addEventListener('load', r, { once: true }));
     await document.fonts.ready;
+    mediaInPage();
     if (window.motion && window.motion.setup) { try { await window.motion.setup(W, H, seed); } catch (e) { report('setup: ' + e.message + line(e)); } }
     adopt(0);
   })());
@@ -130,7 +141,8 @@
     async info() {
       await init();
       await new Promise((r) => realTimeout(r, 0)); // beri kesempatan laporan blokir yang masih antre
-      return JSON.stringify({ duration: Number(window.motion && window.motion.duration) || 0, scripted, contract: !!(window.motion && window.motion.renderFrame), media: !!document.querySelector('video,audio'), errors: errors.slice(0, 5) });
+      mediaInPage();
+      return JSON.stringify({ duration: Number(window.motion && window.motion.duration) || 0, scripted, contract: !!(window.motion && window.motion.renderFrame), risks: [...risks], errors: errors.slice(0, 5) });
     },
   };
   let chain = Promise.resolve(), shown = 0;

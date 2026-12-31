@@ -113,7 +113,7 @@ test('W-04 crypto ikut seed: dua render identik, seed lain berbeda', () => {
   ok(a !== hasil('w04c', '8'), 'seed berbeda menghasilkan video yang sama');
 });
 
-// W-03: satu kode per kasus, dirender 1 detik.
+// W-03 dan W-05: satu kode per kasus, dirender 1 detik.
 function short(name, html) {
   const file = path.join(dir, name + '.html'), out = path.join(dir, name);
   fs.writeFileSync(file, html);
@@ -134,6 +134,19 @@ for (const [name, html, url] of [
     ok(r.status !== 0 && !r.done && r.text.includes('Kode memuat berkas dari internet: https://') && r.text.includes(url), r.text);
   });
 }
+for (const [name, html, word] of [
+  ['w05-worker', draw('<script>new Worker(URL.createObjectURL(new Blob(["setInterval(()=>0,9)"])));</script>'), 'Web Worker'],
+  ['w05-video', draw('<video></video>'), 'video atau audio'],
+  ['w05-audio', draw('<script>new Audio();</script>'), 'video atau audio'],
+  ['w05-nanti', draw('', 'if(t>0.5&&!window.a){window.a=new AudioContext()}'), 'video atau audio'],
+]) {
+  test(`${name}: diperingatkan sebelum frame pertama`, () => {
+    const r = short(name, html), at = r.text.indexOf('PERINGATAN: Kode memakai ' + word);
+    ok(r.status === 0 && at >= 0 && at < r.text.indexOf('SELESAI') && r.text.slice(r.text.indexOf('SELESAI')).includes(word), r.text);
+  });
+}
+test('W-05 kode biasa tidak diperingatkan', () => ok(!/PERINGATAN|tidak bisa dikendalikan/.test(reference.text), reference.text));
+
 test('S-01 cek satu file dari baris perintah', () => {
   const r = cp.spawnSync(bin, ['cli', '--cek', reference.video], { encoding: 'utf8' });
   ok(r.status === 1 && /GAGAL\s+Resolusi\s+640×360/.test(r.stdout) && /LULUS\s+Jumlah frame\s+80 dari 80/.test(r.stdout) && r.stdout.includes('HASIL: Gagal'), r.stdout);
