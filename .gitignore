@@ -12,3 +12,4 @@ laporan/
 *.db
 *.sqlite
 *key*.json
+src-tauri/gen/

@@ -14,12 +14,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Q-01: berjalan di tiap push; rilis tidak dibuat bila gagal.
+  # Q-01 dan Q-02: berjalan di tiap push; rilis tidak dibuat bila salah satu gagal.
   periksa:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
       - name: Cache cargo-deny
         id: deny
         uses: actions/cache@v4
@@ -30,6 +33,14 @@ jobs:
       - name: Pasang cargo-deny
         if: steps.deny.outputs.cache-hit != 'true'
         run: cargo install cargo-deny --version 0.22.3 --locked
+
+      - name: Pasang gitleaks
+        run: |
+          go install github.com/zricethezav/gitleaks/v8@v8.30.1
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Q-02 kunci dan token
+        run: bash tes/kunci-uji.sh
 
       - name: Q-01 lisensi dan kerentanan dependensi
         run: bash tes/lisensi-uji.sh
