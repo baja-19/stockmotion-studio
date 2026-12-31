@@ -13,11 +13,14 @@ Rilis ini mengerjakan W-P0 di `docs/PRD-Windows.md`, kecuali uji di laptop (W-01
 
 ### Hasil uji (Linux, 2 inti, tanpa GPU, encoder CPU)
 - cargo test 44/44, tes render 22/22, tes antarmuka 27/27, parameter dan kontras lulus.
-- Hasil uji di runner GitHub Windows ada di bagian bawah catatan rilis.
+- Hasil uji di runner GitHub Windows ada di bagian bawah catatan rilis. Di sana juga diuji unduhan FFmpeg yang diputus di tengah (server lokal).
+
+### Uji laptop pada v0.9.7, bukan rilis ini
+Dicatat oleh sesi ChatGPT di `hasil-uji/`, tidak saya verifikasi: semua uji otomatis lulus di Athlon 3050U (K-01, K-04, K-05, 4K60 10 detik lewat baris perintah). Uji lewat jendela aplikasi belum dilakukan.
 
 ### Belum diuji atau belum ditangani
-- Laptop pemilik (W-01): jendela, render, jeda, tutup, lanjut.
-- Internet yang benar-benar putus di tengah unduhan FFmpeg.
+- Laptop pemilik (W-01) dengan rilis ini: jendela, render, jeda, tutup, lanjut.
+- Internet asli yang putus di tengah unduhan FFmpeg.
 - Gambar bergerak (GIF, APNG, WebP) di elemen `<img>` belum diperiksa dan belum diperingatkan.
 
 ## 0.9.7 (31 Desember 2026)

@@ -3,6 +3,8 @@
 // Skrip .bat dan jendela hanya diuji di Windows; di sistem lain hanya isi ZIP dan render.
 const fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process');
 const win = process.platform === 'win32';
+// Windows PowerShell 5.1 gagal memuat Get-FileHash bila mewarisi PSModulePath milik PowerShell 7; klik ganda tidak mewarisinya.
+for (const k of Object.keys(process.env)) if (k.toLowerCase() === 'psmodulepath') delete process.env[k];
 const [app, version] = [path.resolve(process.argv[2] || ''), process.argv[3]];
 const exe = path.join(app, 'bin', win ? 'StockMotion.exe' : 'stockmotion');
 const tool = (name) => (win ? path.join(app, 'bin', name + '.exe') : name);

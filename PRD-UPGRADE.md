@@ -411,5 +411,5 @@ Disetujui pemilik. Bagian ini berlaku bila berbeda dengan bagian di atas.
 | D-01 | Sebagian: baru peringatan video/audio | |
 | A4 | Sebagian: detail aset punya pemutar dan "Buka proyek", belum "Render lagi" | |
 | W-02 sampai W-05, W-16, W-17 | Selesai (v0.9.8) | Linux dan runner GitHub |
-| W-01 | **Belum**, menunggu pemilik menguji v0.9.8 di laptop | |
+| W-01 | Sebagian: uji otomatis lulus pada v0.9.7 (`hasil-uji/`); uji lewat jendela **belum** | Laptop (dicatat sesi ChatGPT) |
 | Lainnya | Belum | |

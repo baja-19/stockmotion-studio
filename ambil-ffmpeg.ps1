@@ -1,4 +1,6 @@
 $ErrorActionPreference = 'Stop'
+# Kemajuan ditampilkan curl.exe; bilah bawaan PowerShell 5.1 memperlambat unduhan.
+$ProgressPreference = 'SilentlyContinue'
 $base = 'https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1'
 # SHA-256 berkas .gz asli dari rilis b6.1.1. Ubah bersama $base dan nama folder cache.
 $sha = @{
