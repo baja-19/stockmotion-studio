@@ -8,7 +8,7 @@ cargo deny check
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 sed '/^    "MIT",$/d' deny.toml > "$tmp/deny.toml"
-if cargo deny check --config "$tmp/deny.toml" licenses >/dev/null 2>"$tmp/log"; then
+if cargo deny --config "$tmp/deny.toml" check licenses >/dev/null 2>"$tmp/log"; then
   echo "GAGAL: lisensi di luar daftar izin tidak ditolak"; exit 1
 fi
 grep -q 'error\[rejected\]' "$tmp/log" || { cat "$tmp/log"; echo "GAGAL: gagal bukan karena lisensi"; exit 1; }
