@@ -1,6 +1,6 @@
 // Kriteria lulus PRD v6 (S-02 sampai S-05) pada antarmuka asli, dengan backend tiruan.
 // Butuh: Playwright + Chromium. Uji "pratinjau = hasil render" juga butuh binari (SM_BIN) dan FFmpeg.
-// Jalankan: node tes/ui.test.js
+// Jalankan: cd tes && npm ci && npm run ui (versi Playwright terkunci di package-lock.json)
 const { chromium } = require('playwright');
 const http = require('http'), fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process');
 const root = path.join(__dirname, '..');
@@ -53,7 +53,8 @@ const ok = (cond, message) => { if (!cond) throw new Error(message); };
 (async () => {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const origin = `http://127.0.0.1:${server.address().port}`;
-  const browser = await chromium.launch();
+  // SM_CHANNEL=msedge memakai Edge yang sudah terpasang, tanpa mengunduh Chromium.
+  const browser = await chromium.launch({ channel: process.env.SM_CHANNEL || undefined });
   const open = async () => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     page.errors = [];

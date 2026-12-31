@@ -1,0 +1,6 @@
+{
+  "name": "stockmotion-tes",
+  "private": true,
+  "scripts": { "ui": "node ui.test.js" },
+  "devDependencies": { "playwright": "1.66.1" }
+}

@@ -74,6 +74,12 @@ jobs:
         if: steps.versi.outputs.buat == 'true'
         run: SM_BIN="$(cygpath -w "$PWD/src-tauri/target/release/stockmotion.exe")" node tes/render.test.js
 
+      - name: Tes antarmuka (Edge)
+        if: steps.versi.outputs.buat == 'true'
+        run: |
+          (cd tes && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --no-audit --no-fund)
+          SM_CHANNEL=msedge SM_BIN="$(cygpath -w "$PWD/src-tauri/target/release/stockmotion.exe")" node tes/ui.test.js
+
       - name: Tes parameter dan kontras
         if: steps.versi.outputs.buat == 'true'
         run: |
@@ -107,7 +113,7 @@ jobs:
           ---
           Berkas ini **tidak ditandatangani**, jadi Windows SmartScreen bisa memberi peringatan.
 
-          **Diuji di runner GitHub** (Windows, tanpa GPU) pada commit ${GITHUB_SHA::7}: cargo test, tes render, parameter, dan kontras lulus.
+          **Diuji di runner GitHub** (Windows, tanpa GPU) pada commit ${GITHUB_SHA::7}: cargo test, tes render, antarmuka, parameter, dan kontras lulus.
 
           **Diuji di laptop:** berkas rilis ini belum diuji.
 
