@@ -129,7 +129,7 @@ Sebelum itu, catatan rilis menulis "belum diuji di laptop".
 | W-04 | Lulus tes render Windows | Render 15/15 mencakup dua render dengan seed sama yang identik dan seed berbeda yang menghasilkan keluaran berbeda. |
 | W-05 | Lulus pada rencana render CLI | Peringatan video/audio dan Web Worker muncul pada estimasi sebelum render. Tes tampilan pratinjau Playwright sudah ditulis, tetapi belum dijalankan lokal. |
 | W-16 | Lulus lokal, runner CI belum | Paket ZIP lokal lolos checksum, ekstraksi ke path berspasi, pemasangan FFmpeg dari dalam ZIP, dan render contoh 640×360, 10 frame. ZIP lokal dibuat dari struktur paket hasil build; alur pembungkus 7-Zip di runner belum dijalankan. |
-| W-17 | Lulus lokal, runner CI belum | Executable dari ZIP hasil ekstraksi membuka jendela Tauri bertitel StockMotion Studio 0.9.7 dan menutup normal. |
+| W-17 | Lulus lokal, runner CI belum | Executable dari ZIP hasil ekstraksi membuka jendela `StockMotion Studio 0.9.7`, child control `WRY_WEBVIEW` ditemukan, proses browser dan renderer WebView2 terdeteksi, lalu aplikasi menutup normal. Runner GitHub belum dijalankan. |
 | W-08 | Pengukuran lokal selesai; keputusan bawaan belum diubah | h264_amf: 78,0 dtk, 7,1 MB, SSIM 0,9951. CPU libx264: 95,0 dtk, 3,0 MB, SSIM 0,9955. GPU 17,9% lebih cepat; selisih SSIM 0,0004. Hasil ukur mendukung GPU sebagai bawaan pada adegan/laptop ini; perubahan default menunggu urutan W-P0 dan keputusan rilis. |
 | W-06, W-07, W-09 sampai W-15 | Belum dikerjakan | Menunggu penyelesaian W-P0 dan uji manual pemilik. |
 

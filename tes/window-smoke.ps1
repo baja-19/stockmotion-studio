@@ -9,10 +9,23 @@ if (-not (Test-Path -LiteralPath (Join-Path $AppDirectory 'bin\ffmpeg.exe') -Pat
   throw 'ffmpeg.exe tidak tersedia di paket hasil ekstrak'
 }
 
-# Tauri/WebView2 memerlukan FFmpeg berada di PATH, sama seperti saat JALANKAN.bat dipakai.
+# Periksa kontrol native WebView2 pada jendela tanpa memanggil UI Automation
+# yang dapat menunggu bila provider aksesibilitas browser sedang sibuk.
+Add-Type -TypeDefinition @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public static class StockMotionW17 {
+  [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr hWnd, uint command);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr hWnd, StringBuilder text, int maxCount);
+}
+'@
+
 $env:PATH = "$(Join-Path $AppDirectory 'bin');$env:PATH"
 $process = Start-Process -FilePath $exe -PassThru -WorkingDirectory $AppDirectory
 $handleFound = $false
+$webViewControlFound = $false
+$rendererFound = $false
 
 try {
   Write-Output "W-17 mulai StockMotion.exe PID $($process.Id)"
@@ -33,7 +46,44 @@ try {
   }
 
   if (-not $handleFound) { throw 'Jendela utama tidak muncul dalam 30 detik' }
-  Write-Output 'LULUS W-17 jendela asli Tauri muncul dengan judul aplikasi'
+
+  # WRY_WEBVIEW adalah child control WebView yang dibuat Tauri/Wry.
+  $child = [StockMotionW17]::GetWindow($current.MainWindowHandle, 5) # GW_CHILD
+  $count = 0
+  while ($child -ne [IntPtr]::Zero -and $count -lt 100) {
+    $className = New-Object System.Text.StringBuilder 256
+    [void][StockMotionW17]::GetClassName($child, $className, $className.Capacity)
+    if ($className.ToString() -eq 'WRY_WEBVIEW') {
+      $webViewControlFound = $true
+      Write-Output "WEBVIEW_CONTROL=$child ($($className.ToString()))"
+      break
+    }
+    $child = [StockMotionW17]::GetWindow($child, 2) # GW_HWNDNEXT
+    $count++
+  }
+  if (-not $webViewControlFound) { throw 'Kontrol native WRY_WEBVIEW tidak ditemukan pada jendela utama' }
+
+  # Pastikan WebView2 membuat browser process milik StockMotion dan renderer.
+  for ($i = 0; $i -lt 30; $i++) {
+    $browser = Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe' AND ParentProcessId=$($process.Id)" |
+      Where-Object { $_.CommandLine -match '--webview-exe-name=stockmotion\.exe' -and $_.CommandLine -notmatch '--type=' } |
+      Select-Object -First 1
+    if ($null -ne $browser) {
+      $renderer = Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe' AND ParentProcessId=$($browser.ProcessId)" |
+        Where-Object { $_.CommandLine -match '--type=renderer' } |
+        Select-Object -First 1
+      if ($null -ne $renderer) {
+        $rendererFound = $true
+        Write-Output "WEBVIEW2_BROWSER_PID=$($browser.ProcessId)"
+        Write-Output "WEBVIEW2_RENDERER_PID=$($renderer.ProcessId)"
+        break
+      }
+    }
+    Start-Sleep -Milliseconds 500
+  }
+
+  if (-not $rendererFound) { throw 'Proses renderer WebView2 milik StockMotion tidak muncul' }
+  Write-Output 'LULUS W-17 jendela Tauri, kontrol WebView, dan renderer WebView2 termuat'
 }
 finally {
   $current = Get-Process -Id $process.Id -ErrorAction SilentlyContinue
