@@ -1,5 +1,19 @@
 # Catatan perubahan
 
+## Belum dirilis
+
+### Perubahan
+- `crypto.getRandomValues` dan `crypto.randomUUID` kini ikut seed, sehingga render bisa diulang (W-04).
+- Unduhan FFmpeg menampilkan kemajuan, dicoba ulang 3 kali, dan disimpan di `%LOCALAPPDATA%\StockMotion` agar versi baru tidak mengunduh ulang (W-02).
+
+### Hasil uji (laptop Windows 11, 2 inti, GPU AMD)
+- cargo test 44/44, tes render 12/12 (termasuk tes W-04), tes antarmuka 25/25, parameter dan kontras lulus.
+- Unduhan FFmpeg: unduh baru, pakai cache, cache rusak diunduh ulang, checksum salah ditolak.
+
+### Belum diuji
+- Internet yang benar-benar putus di tengah unduhan.
+- Jendela aplikasi asli: render, jeda, tutup, lanjut (W-01).
+
 ## 0.9.7 (31 Desember 2026)
 
 ### Perubahan

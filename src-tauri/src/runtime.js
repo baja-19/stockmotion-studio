@@ -4,6 +4,20 @@
   const seed = Number(q.get('seed') || 1), speed = Number(q.get('speed') || 1), W = Number(q.get('w') || 1920), H = Number(q.get('h') || 1080);
   let a = seed >>> 0;
   Math.random = () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  /* crypto ikut seed, dengan urutan sendiri agar hasil Math.random yang lama tidak bergeser. */
+  let c = (seed ^ 0x9E3779B9) >>> 0;
+  const byte = () => { c = (c + 0x6D2B79F5) >>> 0; let t = c; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return (t ^ (t >>> 14)) >>> 24; };
+  const realRandomValues = crypto.getRandomValues.bind(crypto);
+  crypto.getRandomValues = (arr) => {
+    realRandomValues(arr); // tetap menolak tipe dan ukuran yang tidak sah
+    const b = new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength);
+    for (let i = 0; i < b.length; i++) b[i] = byte();
+    return arr;
+  };
+  crypto.randomUUID = () => {
+    const h = [...crypto.getRandomValues(new Uint8Array(16))].map((v, i) => (i === 6 ? (v & 15) | 64 : i === 8 ? (v & 63) | 128 : v).toString(16).padStart(2, '0')).join('');
+    return h.replace(/(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
+  };
   let now = 0, ids = 1, rafs = [], timers = [];
   const RealDate = Date, EPOCH = 1767225600000;
   window.Date = class extends RealDate { constructor(...x) { super(...(x.length ? x : [EPOCH + now])); } static now() { return EPOCH + now; } };

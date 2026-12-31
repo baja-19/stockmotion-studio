@@ -99,6 +99,20 @@ test('F-03 disk kurang sebelum Gabung: potongan disimpan, lalu bisa dilanjutkan'
   ok(again.status === 0 && frames(again.video).join() === frames(reference.video).join(), again.text);
 });
 
+test('W-04 crypto ikut seed: dua render identik, seed lain berbeda', () => {
+  const acak = path.join(dir, 'acak.html');
+  fs.writeFileSync(acak, '<canvas></canvas><script>const c=document.querySelector("canvas"),x=c.getContext("2d");const v=crypto.getRandomValues(new Uint32Array(32)),id=crypto.randomUUID();window.motion={duration:2,setup(w,h){c.width=w;c.height=h},renderFrame(t){x.fillStyle="#000";x.fillRect(0,0,c.width,c.height);x.fillStyle="#fff";v.forEach((n,i)=>x.fillRect(i*20,n%300,16,16));x.font="30px sans-serif";x.fillText(id,20,340)}}</script>');
+  const hasil = (nama, seed) => {
+    const out = path.join(dir, nama);
+    const r = cp.spawnSync(bin, ['cli', acak, '--res', '640x360', '--fps', '5', '--durasi', '2', '--seed', seed, '--cpu', '--out', out, '--kerja', out + '-kerja'], { encoding: 'utf8' });
+    ok(r.status === 0, r.stdout + r.stderr);
+    return frames(path.join(out, fs.readdirSync(out).find((f) => f.endsWith('.mp4')))).join();
+  };
+  const a = hasil('w04a', '7');
+  ok(a === hasil('w04b', '7'), 'dua render dengan seed sama berbeda');
+  ok(a !== hasil('w04c', '8'), 'seed berbeda menghasilkan video yang sama');
+});
+
 test('S-01 cek satu file dari baris perintah', () => {
   const r = cp.spawnSync(bin, ['cli', '--cek', reference.video], { encoding: 'utf8' });
   ok(r.status === 1 && /GAGAL\s+Resolusi\s+640×360/.test(r.stdout) && /LULUS\s+Jumlah frame\s+80 dari 80/.test(r.stdout) && r.stdout.includes('HASIL: Gagal'), r.stdout);
