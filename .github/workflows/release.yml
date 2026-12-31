@@ -89,7 +89,7 @@ jobs:
           mkdir -p "dist/$name/bin"
           cp src-tauri/target/release/stockmotion.exe "dist/$name/bin/StockMotion.exe"
           find src-tauri/target/release -maxdepth 1 -name '*.dll' -exec cp {} "dist/$name/bin/" \;
-          cp ./*.bat ambil-ffmpeg.ps1 BACA-DULU.md "dist/$name/"
+          cp JALANKAN.bat PASANG-FFMPEG.bat CEK-VIDEO.bat UJI-*.bat ambil-ffmpeg.ps1 BACA-DULU.md "dist/$name/"
           cp -r contoh "dist/$name/"
           cd dist
           7z a -tzip "$name.zip" "$name"

@@ -7,7 +7,7 @@
 
 Unduh ZIP dari halaman **Releases** di GitHub. `bin\StockMotion.exe` di ZIP itu dibuat di runner GitHub (Windows),
 **belum diuji di laptop**, dan tidak ditandatangani, jadi Windows SmartScreen bisa memberi peringatan.
-`BUILD-WINDOWS.bat` dan `BUILD-INSTALLER.bat` butuh kode sumber dari repo, bukan ZIP rilis.
+Untuk membuat sendiri dari kode sumber, clone repo lalu jalankan `BUILD-WINDOWS.bat` atau `BUILD-INSTALLER.bat` (tidak ada di ZIP).
 Perubahan tiap versi ada di `CHANGELOG.md`.
 
 ## Uji di laptop, lalu kirim hasilnya
