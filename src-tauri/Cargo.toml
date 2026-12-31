@@ -2,6 +2,7 @@
 name = "stockmotion"
 version = "0.9.6"
 edition = "2021"
+publish = false
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

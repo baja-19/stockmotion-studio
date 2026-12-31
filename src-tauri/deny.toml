@@ -1,0 +1,29 @@
+# Q-01: aturan cargo-deny. Dijalankan di alur rilis; rilis gagal bila ada yang melanggar.
+[graph]
+# Hanya sasaran yang benar-benar dibangun: aplikasi Windows dan CLI di Linux (Colab, C-00).
+targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
+
+[licenses]
+# Dasar: MIT, Apache-2.0, BSD, ISC. Sisanya dipakai dependensi bawaan Tauri dan ureq,
+# alasannya dicatat di LISENSI-PIHAK-KETIGA.md. Lisensi baru harus ditambahkan dengan sengaja.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "ISC",
+    "Apache-2.0 WITH LLVM-exception",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Zlib",
+    "CDLA-Permissive-2.0",
+]
+
+[licenses.private]
+ignore = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+
+[advisories]
+ignore = []

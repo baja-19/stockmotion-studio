@@ -14,7 +14,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Q-01: berjalan di tiap push; rilis tidak dibuat bila gagal.
+  periksa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - name: Cache cargo-deny
+        id: deny
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-deny
+          key: cargo-deny-0.22.3-${{ runner.os }}
+
+      - name: Pasang cargo-deny
+        if: steps.deny.outputs.cache-hit != 'true'
+        run: cargo install cargo-deny --version 0.22.3 --locked
+
+      - name: Q-01 lisensi dan kerentanan dependensi
+        run: bash tes/lisensi-uji.sh
+
   rilis:
+    needs: periksa
     runs-on: windows-latest
     timeout-minutes: 90
     defaults:
