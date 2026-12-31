@@ -199,10 +199,10 @@ Baris bertanda **Dugaan** belum dibuktikan. Ukur dulu sebelum mengubah.
 | F-06 judul | Lulus melalui R-02 (0.9.3) | persiapan 0.9.3 | Windows 11 laptop, judul jendela dan halaman konsisten |
 | Performa (bagian 5) | Belum | | |
 | UI/UX dan fitur P2 (bagian 6, 7) | Belum | | |
-| R-01 versi 0.9.3 | Selesai | persiapan rilis 0.9.3 | Windows 11 laptop; cargo test versi 0.9.3, 39/39 |
-| R-02 judul 0.9.3 | Selesai | persiapan rilis 0.9.3 | Windows 11 laptop; judul jendela dan halaman konsisten |
-| R-03 changelog 0.9.3 | Selesai | persiapan rilis 0.9.3 | CHANGELOG dan BACA-DULU memuat hasil uji serta batas yang belum diuji |
-| Rilis (bagian 13) | Menunggu push dan GitHub Actions | | |
+| R-01 versi 0.9.3 | Selesai | 26b9606 | Windows 11 laptop; cargo test v0.9.3, 39/39 |
+| R-02 judul 0.9.3 | Selesai | 7ffa1a3 | Windows 11 laptop; judul jendela dan halaman konsisten |
+| R-03 changelog 0.9.3 | Selesai | 3b2992f | CHANGELOG dan BACA-DULU mencatat perubahan, hasil uji, batas pengujian |
+| R-04 rilis v0.9.3 | Selesai; Latest | 3b2992f, GitHub Actions run #4 | Run success; ZIP Windows x64 dan checksum SHA-256 terunggah |
 
 ## 13. Rilis GitHub
 
@@ -210,9 +210,9 @@ Tujuan: halaman Releases selalu menunjukkan versi terbaru, dan berkasnya bisa la
 
 | ID | Pekerjaan | Kriteria lulus |
 |---|---|---|
-| R-01 | Naikkan versi ke 0.9.2 di `tauri.conf.json`, `Cargo.toml`, `Cargo.lock`, dan `BACA-DULU.md` | Laporan uji menampilkan 0.9.2 |
+| R-01 | Naikkan versi ke 0.9.3 di tauri.conf.json, Cargo.toml, Cargo.lock, dan BACA-DULU.md | Laporan uji menampilkan 0.9.3 |
 | R-02 | Judul jendela dan judul halaman memakai "StockMotion Studio" dengan versi yang sama (menggantikan F-06) | Tidak ada lagi "Studio 2" atau "Studio 5" |
-| R-03 | Buat `CHANGELOG.md`: perubahan, hasil uji, dan yang belum diuji per versi | Ada bagian 0.9.2 |
+| R-03 | Buat CHANGELOG.md: perubahan, hasil uji, dan yang belum diuji per versi | Ada bagian 0.9.3 |
 | R-04 | Buat `.github/workflows/release.yml` di runner Windows | Lihat aturan di bawah |
 
 Aturan alur rilis (R-04):
@@ -228,4 +228,4 @@ Penomoran: perbaikan menaikkan angka terakhir (0.9.3, 0.9.4). Versi 1.0.0 hanya 
 
 Catatan rilis wajib menyebut bahwa berkas tidak ditandatangani, dan membedakan "diuji di runner GitHub" dari "diuji di laptop".
 
-Selesai bila: rilis v0.9.2 bertanda Latest, ZIP bisa diunduh, diekstrak ke folder baru, dan dibuka dengan `JALANKAN.bat`. Langkah terakhir ini dicoba oleh pengguna.
+Selesai untuk publikasi: rilis v0.9.3 bertanda Latest, ZIP Windows x64 dan berkas SHA-256 sudah terunggah. GitHub Actions run #4 selesai success. Verifikasi penerimaan di laptop pengguna masih tersisa: unduh ZIP, ekstrak ke folder baru, lalu jalankan JALANKAN.bat.

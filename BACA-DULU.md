@@ -24,14 +24,18 @@ Laporan uji laptop 30 Des 2026 (commit `9d5af80`): build native dan tes otomatis
 uji AMD, cadangan CPU, dan Recycle Bin lulus. Jendela aplikasi asli belum diuji dengan tangan.
 Perbaikan estimasi video pendek sesudahnya baru diuji di Linux.
 
-## Tes lokal Windows 11 untuk kandidat 0.9.3 (31 Desember 2026)
+## Tes lokal Windows 11 untuk StockMotion Studio 0.9.3 (31 Desember 2026)
 
 - cargo test --release --locked: 39/39 lulus.
 - cargo build --release --locked: lulus; executable 0.9.3 berhasil dibuat.
 - node tes/render.test.js: 8/8 lulus pada executable 0.9.3, termasuk kegagalan GPU simulasi di 50% dan pilihan CPU tanpa menghapus potongan yang telah selesai.
 - node tes/params.test.js: parameter dan varian lulus; node tes/kontras.test.js: lulus.
 - Tes UI browser belum dijalankan karena Playwright tidak tersedia. Tidak ada dependensi baru yang dipasang.
-- Jendela aplikasi asli dan ZIP GitHub Release belum diuji manual.
+- Jendela aplikasi asli belum diuji manual. ZIP v0.9.3 sudah diterbitkan di GitHub Releases, tetapi belum diekstrak dan dijalankan manual di laptop.
+## Publikasi v0.9.3 (31 Desember 2026)
+- Status GitHub: Latest. Workflow Rilis run #4 berhasil pada commit 3b2992f.
+- ZIP Windows x64 dan berkas SHA-256 tersedia di https://github.com/baja-19/stockmotion-studio/releases/tag/v0.9.3.
+- Arsip ZIP belum diekstrak dan dijalankan secara manual di laptop; pemeriksaan itu masih perlu dilakukan.
 ## Angka di Linux 2 core tanpa GPU (encoder CPU)
 | Kasus | Estimasi | Nyata | Tebakan di 10% | RAM puncak | Ukuran | Syarat Adobe |
 |---|---|---|---|---|---|---|
