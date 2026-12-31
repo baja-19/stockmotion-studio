@@ -256,7 +256,20 @@ async function jobs() {
   }), ...(list.length ? [] : [el('div', { className: 'empty', textContent: 'Antrean kosong. Tekan Render (Ctrl+Enter) untuk membuat video.' })]));
 }
 event.listen('notice', ({ payload }) => toast(String(payload), 'warn'));
-const progressText = (p) => `${p.done}/${p.total} frame · ${p.fps.toFixed(2)} fps · berjalan ${dur(p.elapsed)} · sisa ±${dur(p.eta * 0.9)}–${dur(p.eta * 1.15)} · selesai sekitar ${new Date(Date.now() + p.eta * 1000).toLocaleTimeString('id', { hour: '2-digit', minute: '2-digit' })} · ${p.workers} worker`;
+/* R2: teks sisa waktu. */
+const clock = (s) => {
+  const t = Math.max(0, Math.ceil(s)), pad = (n) => String(n).padStart(2, '0');
+  return t < 3600 ? `${pad(t / 60 | 0)}:${pad(t % 60)}` : `${t / 3600 | 0}:${pad((t / 60 | 0) % 60)}:${pad(t % 60)}`;
+};
+const percent = (p) => Math.min(99, Math.floor(p.done / Math.max(p.total, 1) * 100));
+function remaining(p) {
+  if (!p) return 'Menghitung sisa waktu…';
+  const left = Math.max(1, p.eta);
+  if (!p.measured) return `±${clock(left)} (perkiraan awal)`;
+  const end = new Date(Date.now() + left * 1000).toLocaleTimeString('id', { hour: '2-digit', minute: '2-digit' });
+  return `sisa ±${clock(left * 0.9)}–${clock(left * 1.15)}, selesai sekitar ${end}`;
+}
+const progressText = (p) => `${p.done}/${p.total} frame · ${p.fps > 0 ? p.fps.toLocaleString('id', { maximumFractionDigits: 1 }) : '–'} fps · berjalan ${clock(p.elapsed)} · ${remaining(p)}`;
 event.listen('jobs', () => { jobs(); assets(); });
 event.listen('progress', ({ payload }) => {
   const first = !lastProgress[payload.id];

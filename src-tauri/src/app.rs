@@ -29,7 +29,7 @@ fn run_job(app: &App, handle: &AppHandle, id: i64, json_text: &str, ctl: &Arc<Co
     let last = Mutex::new(None::<std::time::Instant>);
     let out = engine::render(&app.local, &st, &app.data.join("work").join(id.to_string()), ctl, &|p| {
         let mut l = last.lock().unwrap();
-        if l.is_none_or(|t| t.elapsed().as_millis() > 300) || p.done == p.total { *l = Some(std::time::Instant::now()); let _ = handle.emit("progress", json!({"id": id, "p": p})); }
+        if l.is_none_or(|t| t.elapsed().as_millis() >= 1000) || p.done == p.total { *l = Some(std::time::Instant::now()); let _ = handle.emit("progress", json!({"id": id, "p": p})); }
     }, None)?;
     let Some(o) = out else { return Ok(None) };
     let asset = register(app, &st, &o.path, &o.info, o.seconds, json_text)?;

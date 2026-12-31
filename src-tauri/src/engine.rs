@@ -160,6 +160,9 @@ fn eta(measured: bool, planned: f64, left: f64, spent: f64, elapsed: f64) -> f64
     left * if spent > 0.0 { elapsed / spent } else { 1.0 }
 }
 
+/// Sisa waktu yang ditampilkan tidak pernah nol atau negatif sebelum semua frame selesai.
+fn left_over(eta: f64, done: u64, total: u64) -> f64 { if done >= total { 0.0 } else { eta.max(1.0) } }
+
 fn cost_at(samples: &[(u64, f64)], f: u64) -> f64 { samples.iter().min_by_key(|x| x.0.abs_diff(f)).map(|x| x.1).unwrap_or(1.0) }
 
 pub fn estimate(local: &Local, raw: &Settings) -> Result<Plan, String> {
@@ -315,7 +318,9 @@ impl Control {
 #[serde(rename_all = "camelCase")]
 pub struct Progress { pub done: u64, pub total: u64, pub fps: f64, pub elapsed: f64, pub eta: f64, pub workers: u32,
     /// Keterangan untuk kartu job: encoder, cara gambar, dan peringatan dari kalibrasi.
-    pub encoder: String, pub sequential: bool, pub warnings: Vec<String> }
+    pub encoder: String, pub sequential: bool, pub warnings: Vec<String>,
+    /// false sampai tiap worker menuntaskan satu potongan: sisa waktu masih perkiraan awal.
+    pub measured: bool }
 
 pub struct Output { pub path: PathBuf, pub info: String, pub seconds: f64,
     /// Lama tiap tahap dalam detik.
@@ -463,7 +468,8 @@ pub fn render(local: &Local, raw: &Settings, work: &Path, ctl: &Arc<Control>, pr
     let id = local.add(&st.code, &st.project_dir);
     let sp = spec(local, &id, &st);
     let retried = AtomicU64::new(0);
-    let report = |done: u64, fps: f64, elapsed: f64, remaining: f64| Progress { done, total, fps, elapsed, eta: remaining, workers, encoder: fixed.encoder.clone(), sequential: fixed.sequential, warnings: fixed.warnings.clone() };
+    let report = |done: u64, fps: f64, elapsed: f64, remaining: f64| Progress { done, total, fps, elapsed, eta: left_over(remaining, done, total), workers, encoder: fixed.encoder.clone(), sequential: fixed.sequential, warnings: fixed.warnings.clone(),
+        measured: finished.load(Ordering::SeqCst) >= workers as u64 };
     let run = || -> Result<(), String> {
         let mut worker: Option<(Worker, u64)> = None; // worker dan frame yang sudah dilangkahinya
         loop {
@@ -662,6 +668,13 @@ mod tests {
         assert!(eta(false, 5.0, 4.0, 1.0, 9.0) >= 2.0);
         // Setelah terukur: mesin dua kali lebih lambat dari rencana, sisa ikut dua kali.
         assert_eq!(eta(true, 13.0, 6.0, 7.0, 14.0), 12.0);
+    }
+    #[test]
+    fn r2_sisa_waktu_tidak_nol_sebelum_selesai() {
+        assert_eq!(left_over(0.0, 79, 80), 1.0);
+        assert_eq!(left_over(-4.0, 1, 80), 1.0);
+        assert_eq!(left_over(30.0, 1, 80), 30.0);
+        assert_eq!(left_over(5.0, 80, 80), 0.0);
     }
     fn st(w: u32, h: u32, ss: bool) -> Settings { Settings { width: w, height: h, supersample: ss, format: "mp4-h265".into(), ..Default::default() } }
     #[test] fn pesan_disk_kurang() {
