@@ -439,6 +439,16 @@ def ukur_nvenc(detik=5):
     return None if r.returncode else round(60 * detik / (time.time() - mulai), 1)
 
 
+def galeri(folder):
+    """Q-04: thumbnail dan status cek tiap job."""
+    kartu = []
+    for i, r in baca_status(folder).items():
+        gambar = Path(folder) / "thumb" / f"{i}.jpg"
+        img = f'<img width="240" src="data:image/jpeg;base64,{base64.b64encode(gambar.read_bytes()).decode()}"><br>' if gambar.exists() else ""
+        kartu.append(f'<figure style="display:inline-block;margin:6px;text-align:center">{img}<b>{html.escape(i)}</b><br>{r.get("status")} | cek: {html.escape(r.get("cek", "-"))}</figure>')
+    return "".join(kartu)
+
+
 def siapkan():
     """Pasang alat di runtime Colab (root). Mengembalikan (env, prefix, penanda renderer)."""
     def sh(c):

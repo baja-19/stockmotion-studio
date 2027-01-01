@@ -142,6 +142,15 @@ class Uji(unittest.TestCase):
         self.assertEqual((h["job"]["j0"]["mode"], h["job"]["j0"]["total"]), ("DRAF", 300))
         self.assertIn("DRAF", (Path(h["folder"]) / "laporan.csv").read_text())
 
+    def test_notebook_sah_dan_D03(self):
+        nb = json.loads((Path(__file__).parent.parent / "Render_Massal.ipynb").read_text())
+        kode = ["".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code"]
+        for k in kode:
+            compile("\n".join(l for l in k.splitlines() if not l.startswith("!")), "sel", "exec")
+        self.assertIn("UNDUH_ZIP = False", kode[1])
+        h, _ = batch("biasa")
+        self.assertIn("cek: Peringatan", massal.galeri(h["folder"]))
+
 
 if __name__ == "__main__":
     unittest.main()
