@@ -5,7 +5,8 @@ from pathlib import Path
 TAG = "v0.10.0"
 BIN, CHROME = f"/usr/local/bin/stockmotion-{TAG}", "/usr/bin/google-chrome"
 BAWAAN = dict(res="1920x1080", fps=30, durasi=10, format="mp4-h264", preset="adobe", seed=1, blur=1, supersample=False, prioritas=5)
-EXT = {"mp4-h264": "mp4", "mp4-hevc": "mp4", "mov-prores": "mov", "webm-vp9": "webm"}
+# Nama format harus sama dengan mesin (engine::format_of).
+EXT = {"mp4-h264": "mp4", "mp4-h265": "mp4", "mp4-av1": "mp4", "mov-h264": "mov", "mov-prores422": "mov", "mov-prores4444": "mov", "webm-vp9": "webm", "gif": "gif"}
 
 
 def ekstrak(zip_path, tujuan):

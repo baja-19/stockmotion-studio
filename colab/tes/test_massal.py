@@ -3,6 +3,48 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 import massal
 
+# Mesin tiruan: menulis JSON seperti `stockmotion cli --json`. Perilaku diatur lewat komentar di HTML.
+TIRUAN = """#!/usr/bin/env python3
+import json, os, sys, time
+a = sys.argv[1:]
+if a[1] == '--cek':
+    print('PERINGATAN  Label AI                     belum tercatat untuk file ini'); print('HASIL: Peringatan'); sys.exit(0)
+opsi = dict(zip(a[2::1], a[3::1]))
+teks = open(a[1]).read(); out = opsi['--out']; nama = os.path.basename(a[1])[:-5]
+folder = os.environ['TIRUAN_DIR']; aktif = os.path.join(folder, 'aktif'); os.makedirs(aktif, exist_ok=True)
+def keluar(pesan):
+    os.remove(penanda); print(json.dumps({'tipe': 'galat', 'pesan': pesan}), flush=True); sys.exit(1)
+penanda = os.path.join(aktif, nama); open(penanda, 'w').close()
+serentak = len(os.listdir(aktif))
+open(os.path.join(folder, 'jejak'), 'a').write(f'mulai {nama} {serentak}\\\\n')
+batas = int(os.environ.get('TIRUAN_BATAS', '99'))
+time.sleep(0.05)
+if serentak > batas: keluar('Browser tidak merespons')
+sekali = os.path.join(folder, 'sekali-' + nama)
+if 'gagal-sekali' in teks and not os.path.exists(sekali):
+    open(sekali, 'w').close(); keluar('gangguan acak')
+if 'rusak' in teks: keluar('Kode error: tidakAda is not defined')
+print(json.dumps({'tipe': 'mulai', 'encoder': 'h264_nvenc', 'renderer': 'Tiruan', 'total_frame': 150, 'worker': 1}), flush=True)
+for f in (0, 75, 150):
+    print(json.dumps({'tipe': 'progres', 'frame': f, 'total': 150}), flush=True); time.sleep(float(os.environ.get('TIRUAN_DETIK', '0.1')))
+path = os.path.join(out, nama + '.mp4'); open(path, 'wb').write(b'x' * 100)
+os.remove(penanda)
+print(json.dumps({'tipe': 'selesai', 'path': path, 'detik': 1, 'info': 'per frame: gambar 5 ms, tangkap 90 ms, transfer 3 ms, encode 20 ms'}))
+"""
+
+
+def batch(*isi, **kw):
+    """Jalankan render_massal dengan mesin tiruan. isi = teks HTML tiap job."""
+    d = Path(tempfile.mkdtemp())
+    biner, proyek = d / "tiruan", d / "proyek"
+    biner.write_text(TIRUAN); biner.chmod(0o755)
+    (proyek / "motion").mkdir(parents=True)
+    for n, teks in enumerate(isi):
+        (proyek / "motion" / f"j{n}.html").write_text(f"<!-- {teks} -->")
+    massal.JEDA = 0.02
+    env = {"TIRUAN_DIR": str(d), **kw.pop("env", {})}
+    return massal.render_massal(proyek, d / "hasil", env, biner=str(biner), **kw), d
+
 
 class Uji(unittest.TestCase):
     def test_validasi_semua_kesalahan(self):
