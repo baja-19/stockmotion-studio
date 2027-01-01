@@ -92,6 +92,11 @@ class Uji(unittest.TestCase):
         h, _ = batch("biasa", "biasa", paralel=50)
         self.assertIn("melebihi", (Path(h["folder"]) / "status.json").read_text())
 
+    def test_F04_metrik_dan_hambatan(self):
+        h, _ = batch("biasa")
+        self.assertEqual(h["hambatan"], "Hambatan terbesar per frame: tangkap 90 ms")
+        self.assertGreater(len((Path(h["folder"]) / "metrik.csv").read_text().splitlines()), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

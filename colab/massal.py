@@ -122,6 +122,31 @@ def sumber_daya(galat, kode):
     return kode in (-9, 137) or (not galat.startswith("Kode ") and bool(SUMBER_DAYA.search(galat)))
 
 
+def angka_mesin(lalu):
+    """CPU (persen sejak panggilan sebelumnya), RAM terpakai, dan GPU. `lalu` = penyimpan angka sebelumnya."""
+    t = [int(x) for x in Path("/proc/stat").read_text().split("\n", 1)[0].split()[1:9]]
+    total, diam = sum(t), t[3] + t[4]
+    dt, dd = total - lalu.get("total", 0), diam - lalu.get("diam", 0)
+    lalu.update(total=total, diam=diam)
+    info = dict(l.split(":", 1) for l in Path("/proc/meminfo").read_text().splitlines())
+    d = dict(cpu=round(100 * (1 - dd / dt), 1) if dt > 0 else "", ram_gb=round((int(info["MemTotal"].split()[0]) - int(info["MemAvailable"].split()[0])) * 1024 / 1e9, 2),
+             gpu="", nvenc="", vram_gb="")
+    if shutil.which("nvidia-smi"):
+        try:
+            x = subprocess.run(["nvidia-smi", "--query-gpu=utilization.gpu,utilization.encoder,memory.used", "--format=csv,noheader,nounits"],
+                               capture_output=True, text=True, timeout=5).stdout.split("\n")[0].split(",")
+            d.update(gpu=int(x[0]), nvenc=int(x[1]), vram_gb=round(int(x[2]) / 1024, 2))
+        except (ValueError, IndexError, subprocess.TimeoutExpired):
+            pass
+    return d
+
+
+def per_frame(info):
+    """Waktu per frame dari keterangan mesin: 'per frame: gambar 5 ms, tangkap 90 ms, ...'."""
+    m = re.search(r"per frame: gambar (\d+) ms, tangkap (\d+) ms, transfer (\d+) ms, encode (\d+) ms", info or "")
+    return dict(zip(("gambar_ms", "tangkap_ms", "transfer_ms", "encode_ms"), map(int, m.groups()))) if m else {}
+
+
 def argumen(job, berkas, out, kerja, thread, sendiri):
     a = [BIN, "cli", str(berkas), "--out", str(out), "--kerja", str(kerja), "--json", "--thread", str(thread)]
     for k in ("res", "fps", "durasi", "format", "preset", "seed", "blur"):
@@ -203,6 +228,7 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
                             r["frame"] = d["frame"]
                         elif d["tipe"] == "selesai":
                             path = d["path"]
+                            r.update(per_frame(d.get("info")))
                         elif d["tipe"] == "galat":
                             galat = d["pesan"]
                 except (ValueError, KeyError, TypeError):
@@ -224,6 +250,10 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
         return False
 
     jalan = {}
+    metrik, cpu_lalu, metrik_berikut = open(akar / "metrik.csv", "w", newline=""), {}, 0.0
+    tulis_metrik = csv.DictWriter(metrik, ["detik", "cpu", "ram_gb", "gpu", "nvenc", "vram_gb", "jalan", "frame"])
+    tulis_metrik.writeheader()
+
     def bungkus(j):
         try:
             ok = satu(j)
@@ -267,19 +297,29 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
         jalan = {i: t for i, t in jalan.items() if t.is_alive()}
         with kunci_data:
             simpan()
+        if time.time() >= metrik_berikut:
+            metrik_berikut = time.time() + 2
+            with kunci_data:
+                frame = sum(r["frame"] for r in status.values())
+            tulis_metrik.writerow(dict(detik=round(time.time() - mulai, 1), jalan=len(jalan), frame=frame, **angka_mesin(cpu_lalu)))
+            metrik.flush()
         if lapor:
             lapor(ringkasan())
+    metrik.close()
+    rata = {k: [r[k] for r in status.values() if k in r] for k in ("gambar_ms", "tangkap_ms", "transfer_ms", "encode_ms")}
+    rata = {k: sum(v) / len(v) for k, v in rata.items() if v}
+    hambatan = "Hambatan terbesar per frame: {0} {1:.0f} ms".format(max(rata, key=rata.get)[:-3], max(rata.values())) if rata else ""
     simpan()
     with open(akar / "laporan.csv", "w", newline="") as f:
-        w = csv.DictWriter(f, ["id", "status", "detik", "total", "ukuran", "encoder", "renderer", "cek", "percobaan", "galat_pertama", "error"], extrasaction="ignore")
+        w = csv.DictWriter(f, ["id", "status", "detik", "total", "ukuran", "encoder", "renderer", "cek", "percobaan", "galat_pertama", "gambar_ms", "tangkap_ms", "transfer_ms", "encode_ms", "error"], extrasaction="ignore")
         w.writeheader()
         w.writerows({"id": i, **r, "galat_pertama": (r.get("riwayat") or [{}])[0].get("galat", "")} for i, r in status.items())
     with zipfile.ZipFile(akar / f"hasil-{nama}.zip", "w") as z:
-        for f in [akar / "laporan.csv", *akar.glob("video/*"), *akar.glob("thumb/*")]:
+        for f in [akar / "laporan.csv", akar / "metrik.csv", *akar.glob("video/*"), *akar.glob("thumb/*")]:
             z.write(f, f.relative_to(akar))
     if lapor:
         lapor(ringkasan(True))
-    return dict(nama_batch=nama, job=status, folder=str(akar), detik=time.time() - mulai)
+    return dict(nama_batch=nama, job=status, folder=str(akar), detik=time.time() - mulai, hambatan=hambatan, serentak=alasan_serentak)
 
 
 def eval_luas(j):
