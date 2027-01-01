@@ -1,4 +1,4 @@
-import json, sys, tempfile, time, unittest, zipfile
+import json, shutil, sys, tempfile, time, unittest, zipfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 import massal
@@ -115,6 +115,16 @@ class Uji(unittest.TestCase):
             massal.subprocess.run = asli
         self.assertTrue(all(r["status"] == "selesai" and r["cek"] == "Peringatan" for r in h["job"].values()))
         self.assertLess(time.time() - mulai, 2.4)  # berurutan di dalam slot akan lebih dari 3 detik
+
+    def test_D01_D02_drive_dan_runtime_baru(self):
+        drive = Path(tempfile.mkdtemp())
+        h, d = batch("biasa", "biasa", drive=drive)
+        self.assertEqual(len(list((drive / "batch" / "video").glob("*.mp4"))), 2)
+        self.assertEqual({r["status"] for r in massal.baca_status(drive / "batch").values()}, {"selesai"})
+        (d / "jejak").unlink(); shutil.rmtree(d / "hasil")  # runtime dihapus
+        h = massal.render_massal(d / "proyek", d / "hasil", {"TIRUAN_DIR": str(d)}, biner=str(d / "tiruan"), drive=drive)
+        self.assertFalse((d / "jejak").exists())
+        self.assertTrue((Path(h["folder"]) / "video" / "j1.mp4").exists())
 
 
 if __name__ == "__main__":

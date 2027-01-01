@@ -76,6 +76,20 @@ def ram_tersedia(berkas="/proc/meminfo"):
     raise RuntimeError("MemAvailable tidak ditemukan")
 
 
+def baca_status(folder):
+    try:
+        return json.loads((Path(folder) / "status.json").read_text())["job"]
+    except (OSError, ValueError, KeyError):
+        return {}
+
+
+def salin(asal, tujuan):
+    # Lewat berkas sementara, agar salinan yang terputus tidak dianggap jadi.
+    sementara = Path(f"{tujuan}.tmp")
+    shutil.copyfile(asal, sementara)
+    os.replace(sementara, tujuan)
+
+
 def jumlah_paralel(n_job, core=None, ram_gb=None):
     """Job serentak: core + 1, dibatasi RAM (kira-kira 2,5 GB per job, sisakan 2 GB) dan 12."""
     core = core or os.cpu_count() or 2
@@ -157,7 +171,7 @@ def argumen(job, berkas, out, kerja, thread, sendiri):
     return a + (["--supersample"] if job["supersample"] else [])
 
 
-def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, penanda="", biner=None):
+def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, penanda="", biner=None, drive=None):
     """Render semua job. Job selesai dengan kunci sama dilewati. Mengembalikan isi status.json."""
     global BIN
     BIN = biner or BIN
@@ -168,10 +182,20 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
         (akar / d).mkdir(parents=True, exist_ok=True)
     if prefix:  # pengguna biasa harus bisa menulis hasil
         subprocess.run(["chown", "-R", "sm:sm", str(akar), str(proyek)], check=True)
-    try:
-        lama = json.loads((akar / "status.json").read_text())["job"]
-    except (OSError, ValueError, KeyError):
-        lama = {}
+    lama = baca_status(akar)
+    tujuan_drive = Path(drive) / nama if drive else None
+    kunci_drive = threading.Lock()
+    if tujuan_drive:
+        for d in ("video", "thumb"):
+            (tujuan_drive / d).mkdir(parents=True, exist_ok=True)
+        # Runtime baru: ambil kembali job yang sudah selesai dari Drive.
+        for i, r in baca_status(tujuan_drive).items():
+            asal = next(tujuan_drive.glob(f"video/{i}.*"), None)
+            if r.get("status") == "selesai" and asal and lama.get(i, {}).get("status") != "selesai":
+                salin(asal, akar / "video" / asal.name)
+                if (tujuan_drive / "thumb" / f"{i}.jpg").exists():
+                    salin(tujuan_drive / "thumb" / f"{i}.jpg", akar / "thumb" / f"{i}.jpg")
+                lama[i] = r
     status = {}
     for j in jobs:
         k = kunci(proyek, j, penanda)
@@ -194,7 +218,7 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
     if paralel > mampu:
         catat(f"PERINGATAN: PARALEL={paralel} melebihi perkiraan kemampuan mesin ini ({mampu} job)")
 
-    def simpan():
+    def simpan():  # pemanggil memegang kunci_data
         (akar / "status.tmp").write_text(json.dumps(dict(nama_batch=nama, versi_app=TAG, serentak=alasan_serentak, job=status), indent=1))
         os.replace(akar / "status.tmp", akar / "status.json")
 
@@ -206,6 +230,17 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
             sisa = (total - beres) / (baru / lewat) if baru > 0 else None
             return dict(nama=nama, persen=100 * beres / total, lama=lewat, sisa=0 if akhir else sisa, paralel=batas[0], akhir=akhir, alasan=alasan_serentak[-4:],
                         job={i: dict(r) for i, r in status.items()})
+
+    def ke_drive(*berkas):
+        if not tujuan_drive:
+            return
+        with kunci_drive:
+            for f in berkas:
+                if f.exists():
+                    salin(f, tujuan_drive / f.relative_to(akar))
+            with kunci_data:
+                simpan()
+            salin(akar / "status.json", tujuan_drive / "status.json")
 
     def selesaikan(j, path, kerja):
         r, i = status[j["id"]], j["id"]
@@ -220,6 +255,11 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
                 r.update(status="selesai", ukuran=video.stat().st_size)
                 r.pop("error", None)  # riwayat tiap percobaan tetap ada di r["riwayat"]
             shutil.rmtree(kerja, ignore_errors=True)
+            try:
+                ke_drive(video, akar / "thumb" / f"{i}.jpg")
+            except OSError as e:
+                with kunci_data:
+                    r["alasan"] = f"{r['alasan']}; gagal disalin ke Drive: {e}"
         except Exception as e:
             with kunci_data:
                 r.update(status="gagal", error=f"setelah render: {e}")
@@ -331,6 +371,10 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
     with zipfile.ZipFile(akar / f"hasil-{nama}.zip", "w") as z:
         for f in [akar / "laporan.csv", akar / "metrik.csv", *akar.glob("video/*"), *akar.glob("thumb/*")]:
             z.write(f, f.relative_to(akar))
+    try:
+        ke_drive(akar / "laporan.csv", akar / "metrik.csv")
+    except OSError as e:
+        print("PERINGATAN: laporan gagal disalin ke Drive:", e)
     if lapor:
         lapor(ringkasan(True))
     return dict(nama_batch=nama, job=status, folder=str(akar), detik=time.time() - mulai, hambatan=hambatan, serentak=alasan_serentak)
