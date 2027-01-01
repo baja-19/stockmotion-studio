@@ -145,6 +145,155 @@ def waktu(detik):
     return f"{d // 3600}j {d % 3600 // 60}m" if d >= 3600 else f"{d // 60}m {d % 60}d"
 
 
+def cpu_times(stat_file="/proc/stat"):
+    """Ambil total dan waktu idle CPU dari counter Linux /proc/stat."""
+    try:
+        baris = next(x for x in Path(stat_file).read_text("utf-8").splitlines() if x.startswith("cpu "))
+        angka = [int(x) for x in baris.split()[1:]]
+        if len(angka) < 4:
+            return None
+        # guest/guest_nice sudah termasuk dalam user/nice; jangan dihitung dua kali.
+        return sum(angka[:8]), angka[3] + (angka[4] if len(angka) > 4 else 0)
+    except (OSError, ValueError, StopIteration):
+        return None
+
+
+def cpu_persen(sebelum, sesudah):
+    if not sebelum or not sesudah:
+        return ""
+    total = sesudah[0] - sebelum[0]
+    idle = sesudah[1] - sebelum[1]
+    if total <= 0:
+        return ""
+    return round(max(0.0, min(100.0, 100.0 * (total - idle) / total)), 1)
+
+
+def info_ram(meminfo="/proc/meminfo"):
+    """Kembalikan total, tersedia, dan terpakai dalam GB."""
+    if os.name == "nt" and str(meminfo) == "/proc/meminfo":
+        import ctypes
+
+        class MEMORYSTATUSEX(ctypes.Structure):
+            _fields_ = [
+                ("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+            ]
+
+        mem = MEMORYSTATUSEX()
+        mem.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(mem)):
+            total = mem.ullTotalPhys / 1e9
+            tersedia = mem.ullAvailPhys / 1e9
+            return {"ram_total_gb": round(total, 3), "ram_available_gb": round(tersedia, 3),
+                    "ram_used_gb": round(max(0, total - tersedia), 3)}
+        return {}
+
+    nilai = {}
+    try:
+        for baris in Path(meminfo).read_text("utf-8").splitlines():
+            bagian = baris.split()
+            if len(bagian) >= 2 and bagian[0] in ("MemTotal:", "MemAvailable:"):
+                nilai[bagian[0]] = int(bagian[1]) * 1024 / 1e9
+    except (OSError, ValueError):
+        return {}
+    if "MemTotal:" not in nilai or "MemAvailable:" not in nilai:
+        return {}
+    total, tersedia = nilai["MemTotal:"], nilai["MemAvailable:"]
+    return {"ram_total_gb": round(total, 3), "ram_available_gb": round(tersedia, 3),
+            "ram_used_gb": round(max(0, total - tersedia), 3)}
+
+
+def info_gpu():
+    """Ambil utilisasi GPU, memori GPU, dan encoder dari nvidia-smi bila tersedia."""
+    if not shutil.which("nvidia-smi"):
+        return {}
+    try:
+        p = subprocess.run(
+            ["nvidia-smi", "--query-gpu=utilization.gpu,memory.used,memory.total,utilization.encoder",
+             "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=2, check=False,
+        )
+        if p.returncode != 0 or not p.stdout.strip():
+            return {}
+        bagian = [x.strip() for x in p.stdout.splitlines()[0].split(",")]
+        if len(bagian) < 4:
+            return {}
+
+        def angka_atau_kosong(nilai):
+            try:
+                return float(nilai)
+            except (TypeError, ValueError):
+                return ""
+
+        return {
+            "gpu_util_percent": angka_atau_kosong(bagian[0]),
+            "gpu_memory_used_mb": angka_atau_kosong(bagian[1]),
+            "gpu_memory_total_mb": angka_atau_kosong(bagian[2]),
+            "encoder_util_percent": angka_atau_kosong(bagian[3]),
+        }
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {}
+
+
+def parse_engine_info(info, total_frame):
+    """Ambil angka kalibrasi per-frame dan fase aktual dari kolom info CLI."""
+    info = str(info or "")
+    hasil = {}
+    pola = (
+        ("gambar_ms_per_frame", "gambar"),
+        ("tangkap_ms_per_frame", "tangkap"),
+        ("transfer_ms_per_frame", "transfer"),
+        ("encode_ms_per_frame", "encode"),
+    )
+    for kunci, label in pola:
+        m = re.search(rf"\b{label}\s+([\d.]+)\s*ms\b", info)
+        if m:
+            hasil[kunci] = float(m.group(1))
+            hasil[kunci.replace("_ms_per_frame", "_estimasi_detik")] = round(float(m.group(1)) * total_frame / 1000, 3)
+    fase = (
+        ("siapkan_detik", "siapkan"),
+        ("render_frame_detik", "frame"),
+        ("gabung_detik", "gabung"),
+        ("verifikasi_detik", "verifikasi"),
+    )
+    for kunci, label in fase:
+        m = re.search(rf"\b{label}\s+([\d.]+)\s*dtk\b", info)
+        if m:
+            hasil[kunci] = float(m.group(1))
+    return hasil
+
+
+def analisis_hambatan(status):
+    """Pilih tahap per-frame terbesar dari estimasi kalibrasi job yang selesai."""
+    tahap = (
+        ("gambar", "gambar_ms_per_frame"),
+        ("tangkap", "tangkap_ms_per_frame"),
+        ("transfer", "transfer_ms_per_frame"),
+        ("encode", "encode_ms_per_frame"),
+    )
+    rata = {}
+    for label, kunci in tahap:
+        nilai = [float(r[kunci]) for r in status.values()
+                 if r.get("status") == "selesai" and r.get(kunci) not in (None, "")]
+        if nilai:
+            rata[label] = sum(nilai) / len(nilai)
+    total = sum(rata.values())
+    if not rata or total <= 0:
+        return {"status": "belum_terukur", "alasan": "Mesin belum memberikan data tahap per-frame."}
+    utama, ms = max(rata.items(), key=lambda x: x[1])
+    return {
+        "status": "estimasi_kalibrasi",
+        "tahap_terbesar": utama,
+        "ms_per_frame": round(ms, 2),
+        "porsi_persen": round(100 * ms / total, 1),
+        "rata_ms_per_frame": {k: round(v, 2) for k, v in rata.items()},
+        "metode": "Rata-rata data kalibrasi per-frame yang dikirim mesin pada tiap job; bukan profil T4.",
+    }
+
+
 def tampilan(s, gif=None):
     """HTML gambar loading, progres batch, perkiraan sisa waktu, dan alasan perubahan paralel."""
     gambar = (f'<img src="data:image/gif;base64,{gif}" width="64">' if gif else
@@ -229,12 +378,48 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
         )
     batas, mulai, dilewati = [J], time.time(), sum(r["frame"] for r in status.values())
     kunci_data = threading.Lock()
+    metrik_path = akar / "metrik.csv"
+    kolom_metrik = [
+        "waktu_utc", "elapsed_detik", "cpu_percent", "ram_used_gb", "ram_available_gb",
+        "ram_total_gb", "gpu_util_percent", "gpu_memory_used_mb", "gpu_memory_total_mb",
+        "encoder_util_percent", "job_aktif", "batas_paralel",
+    ]
+    if not metrik_path.exists():
+        with open(metrik_path, "w", newline="", encoding="utf-8") as f:
+            csv.DictWriter(f, kolom_metrik).writeheader()
+    cpu_sebelum = cpu_times()
+    metrik_mulai = time.monotonic()
+    metrik_terakhir = 0.0
+    ringkasan_hambatan = {"status": "belum_terukur", "alasan": "Batch belum selesai."}
+
+    def tulis_metrik(force=False):
+        nonlocal cpu_sebelum, metrik_terakhir
+        sekarang = time.monotonic()
+        if not force and sekarang - metrik_terakhir < 2.0:
+            return
+        cpu_sekarang = cpu_times()
+        row = {
+            "waktu_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "elapsed_detik": round(sekarang - metrik_mulai, 2),
+            "cpu_percent": cpu_persen(cpu_sebelum, cpu_sekarang),
+        }
+        if cpu_sekarang:
+            cpu_sebelum = cpu_sekarang
+        row.update(info_ram())
+        row.update(info_gpu())
+        with kunci_data:
+            row["job_aktif"] = sum(1 for r in status.values() if r.get("status") == "jalan")
+            row["batas_paralel"] = batas[0]
+        with open(metrik_path, "a", newline="", encoding="utf-8") as f:
+            csv.DictWriter(f, kolom_metrik, extrasaction="ignore").writerow(row)
+        metrik_terakhir = sekarang
 
     def simpan():
         (akar / "status.tmp").write_text(json.dumps(dict(
             nama_batch=nama, versi_app=TAG, perubahan_paralel=perubahan_paralel,
             kapasitas_otomatis=kapasitas_otomatis, paralel_manual=paralel,
-            peringatan_paralel=peringatan_paralel, job=status
+            peringatan_paralel=peringatan_paralel, analisis_hambatan=ringkasan_hambatan,
+            metrik_csv=str(metrik_path), job=status
         ), indent=1))
         os.replace(akar / "status.tmp", akar / "status.json")
 
@@ -247,9 +432,11 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
             return dict(nama=nama, persen=100 * beres / total, lama=lewat, sisa=0 if akhir else sisa, paralel=batas[0], akhir=akhir,
                         kapasitas_otomatis=kapasitas_otomatis, paralel_manual=paralel,
                         peringatan_paralel=peringatan_paralel,
+                        analisis_hambatan=ringkasan_hambatan, metrik_csv=str(metrik_path),
                         perubahan_paralel=[dict(e) for e in perubahan_paralel],
                         job={i: dict(r) for i, r in status.items()})
 
+    tulis_metrik(force=True)
     if lapor:
         lapor(ringkasan())
 
@@ -275,6 +462,10 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
                             progres_awal.set()
                         elif d["tipe"] == "selesai":
                             path = d["path"]
+                            r["engine_info"] = str(d.get("info", ""))
+                            if d.get("detik") is not None:
+                                r["engine_detik"] = d["detik"]
+                            r.update(parse_engine_info(d.get("info", ""), r.get("total", 0)))
                         elif d["tipe"] == "galat":
                             galat = d["pesan"]
                 except (ValueError, KeyError, TypeError):
@@ -356,22 +547,33 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
             t.start()
         time.sleep(1)
         jalan = {i: (t, e) for i, (t, e) in jalan.items() if t.is_alive()}
+        tulis_metrik()
         with kunci_data:
             simpan()
         if lapor:
             lapor(ringkasan())
+    tulis_metrik(force=True)
+    ringkasan_hambatan = analisis_hambatan(status)
     simpan()
-    with open(akar / "laporan.csv", "w", newline="") as f:
-        w = csv.DictWriter(f, ["id", "status", "detik", "total", "ukuran", "percobaan", "galat_pertama", "riwayat_galat", "encoder", "renderer", "cek", "error"], extrasaction="ignore")
+    with open(akar / "laporan.csv", "w", newline="", encoding="utf-8") as f:
+        kolom_laporan = [
+            "id", "status", "detik", "total", "ukuran", "percobaan", "galat_pertama",
+            "riwayat_galat", "encoder", "renderer", "cek", "error", "engine_detik",
+            "gambar_ms_per_frame", "tangkap_ms_per_frame", "transfer_ms_per_frame",
+            "encode_ms_per_frame", "gambar_estimasi_detik", "tangkap_estimasi_detik",
+            "transfer_estimasi_detik", "encode_estimasi_detik", "siapkan_detik",
+            "render_frame_detik", "gabung_detik", "verifikasi_detik", "engine_info",
+        ]
+        w = csv.DictWriter(f, kolom_laporan, extrasaction="ignore")
         w.writeheader()
         w.writerows({"id": i, **r, "galat_pertama": r.get("galat_pertama", ""),
                      "riwayat_galat": json.dumps(r.get("riwayat_galat", []), ensure_ascii=False)} for i, r in status.items())
     with zipfile.ZipFile(akar / f"hasil-{nama}.zip", "w") as z:
-        for f in [akar / "laporan.csv", *akar.glob("video/*"), *akar.glob("thumb/*")]:
+        for f in [akar / "laporan.csv", metrik_path, *akar.glob("video/*"), *akar.glob("thumb/*")]:
             z.write(f, f.relative_to(akar))
     if lapor:
         lapor(ringkasan(True))
-    return dict(nama_batch=nama, job=status, perubahan_paralel=perubahan_paralel, kapasitas_otomatis=kapasitas_otomatis, paralel_manual=paralel, peringatan_paralel=peringatan_paralel, folder=str(akar), detik=time.time() - mulai)
+    return dict(nama_batch=nama, job=status, perubahan_paralel=perubahan_paralel, kapasitas_otomatis=kapasitas_otomatis, paralel_manual=paralel, peringatan_paralel=peringatan_paralel, analisis_hambatan=ringkasan_hambatan, metrik_csv=str(metrik_path), folder=str(akar), detik=time.time() - mulai)
 
 
 def eval_luas(j):

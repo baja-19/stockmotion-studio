@@ -354,5 +354,109 @@ class Uji(unittest.TestCase):
         self.assertIn("melebihi kapasitas terdeteksi 1", status["peringatan_paralel"])
 
 
+    def test_cpu_persen_menggunakan_delta_counter(self):
+        self.assertEqual(massal.cpu_persen((100, 80), (200, 120)), 60.0)
+        self.assertEqual(massal.cpu_persen(None, (200, 120)), "")
+
+    def test_parse_engine_info_menghasilkan_waktu_tahap_per_job(self):
+        info = (
+            "per frame: gambar 8 ms, tangkap 3 ms, transfer 2 ms, encode 12 ms "
+            "· siapkan 1.2 dtk, frame 30.5 dtk, gabung 2.1 dtk, verifikasi 0.4 dtk"
+        )
+        hasil = massal.parse_engine_info(info, 600)
+        self.assertEqual(hasil["gambar_ms_per_frame"], 8.0)
+        self.assertEqual(hasil["encode_ms_per_frame"], 12.0)
+        self.assertEqual(hasil["encode_estimasi_detik"], 7.2)
+        self.assertEqual(hasil["render_frame_detik"], 30.5)
+        analisis = massal.analisis_hambatan({"a": {"status": "selesai", **hasil}})
+        self.assertEqual(analisis["tahap_terbesar"], "encode")
+        self.assertEqual(analisis["ms_per_frame"], 12.0)
+
+    def test_info_gpu_mengambil_nvidia_smi_dan_tidak_mengarang_jika_tidak_ada(self):
+        hasil_palsu = SimpleNamespace(
+            returncode=0, stdout="42, 2048, 15360, 17\n", stderr=""
+        )
+        with patch.object(massal.shutil, "which", return_value="nvidia-smi"):
+            with patch.object(massal.subprocess, "run", return_value=hasil_palsu):
+                metrik = massal.info_gpu()
+        self.assertEqual(metrik["gpu_util_percent"], 42.0)
+        self.assertEqual(metrik["gpu_memory_used_mb"], 2048.0)
+        self.assertEqual(metrik["encoder_util_percent"], 17.0)
+        hasil_tanpa_encoder = SimpleNamespace(
+            returncode=0, stdout="42, 2048, 15360, N/A\n", stderr=""
+        )
+        with patch.object(massal.shutil, "which", return_value="nvidia-smi"):
+            with patch.object(massal.subprocess, "run", return_value=hasil_tanpa_encoder):
+                metrik = massal.info_gpu()
+        self.assertEqual(metrik["gpu_util_percent"], 42.0)
+        self.assertEqual(metrik["encoder_util_percent"], "")
+
+        with patch.object(massal.shutil, "which", return_value=None):
+            self.assertEqual(massal.info_gpu(), {})
+
+    def test_simulasi_metrik_csv_dan_rincian_tahap_masuk_laporan(self):
+        proyek = Path(tempfile.mkdtemp())
+        hasil = Path(tempfile.mkdtemp())
+        (proyek / "a.html").write_text("<html></html>", encoding="utf-8")
+        (proyek / "batch.json").write_text(json.dumps({
+            "nama_batch": "uji_metrik",
+            "job": [{"id": "a", "file": "a.html", "res": "16x16", "fps": 1, "durasi": 1}],
+        }), encoding="utf-8")
+
+        class ProsesPalsu:
+            def __init__(self, baris):
+                self.stdout = iter(baris)
+                self.returncode = 0
+
+            def wait(self):
+                return self.returncode
+
+        info = (
+            "16x16, 1 frame · h264_nvenc · per frame: gambar 8 ms, tangkap 3 ms, "
+            "transfer 2 ms, encode 12 ms · siapkan 1.2 dtk, frame 30.5 dtk, "
+            "gabung 2.1 dtk, verifikasi 0.4 dtk"
+        )
+
+        def popen_palsu(args, **kwargs):
+            folder = Path(args[args.index("--out") + 1])
+            video = folder / "hasil.mp4"
+            video.write_bytes(b"video-simulasi")
+            baris = [
+                json.dumps({"tipe": "mulai", "encoder": "h264_nvenc", "renderer": "Chromium"}) + "\n",
+                json.dumps({"tipe": "progres", "frame": 1, "total": 1}) + "\n",
+                json.dumps({"tipe": "selesai", "path": str(video), "detik": 33.2, "info": info}) + "\n",
+            ]
+            return ProsesPalsu(baris)
+
+        def run_palsu(args, **kwargs):
+            return SimpleNamespace(stdout="HASIL: lulus\n" if "--cek" in args else "")
+
+        with patch.object(massal.shutil, "which", return_value=None):
+            with patch.object(massal.subprocess, "Popen", side_effect=popen_palsu):
+                with patch.object(massal.subprocess, "run", side_effect=run_palsu):
+                    hasil_render = massal.render_massal(proyek, hasil, paralel=1, biner="fake-renderer")
+
+        folder = Path(hasil_render["folder"])
+        self.assertTrue((folder / "metrik.csv").exists())
+        with open(folder / "metrik.csv", encoding="utf-8", newline="") as f:
+            metrik = list(csv.DictReader(f))
+        self.assertGreaterEqual(len(metrik), 2)
+        self.assertIn("cpu_percent", metrik[0])
+        self.assertIn("gpu_util_percent", metrik[0])
+        self.assertIn("encoder_util_percent", metrik[0])
+        self.assertIn("ram_available_gb", metrik[0])
+
+        with open(folder / "laporan.csv", encoding="utf-8", newline="") as f:
+            job = next(csv.DictReader(f))
+        self.assertEqual(job["encoder"], "h264_nvenc")
+        self.assertEqual(job["gambar_ms_per_frame"], "8.0")
+        self.assertEqual(job["encode_ms_per_frame"], "12.0")
+        self.assertEqual(job["render_frame_detik"], "30.5")
+        self.assertEqual(hasil_render["analisis_hambatan"]["tahap_terbesar"], "encode")
+
+        with zipfile.ZipFile(folder / "hasil-uji_metrik.zip") as z:
+            self.assertIn("metrik.csv", z.namelist())
+
+
 if __name__ == "__main__":
     unittest.main()
