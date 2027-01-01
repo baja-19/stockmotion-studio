@@ -100,6 +100,7 @@ def tampilan(s, gif=None):
     sisa = "menghitung..." if s["sisa"] is None else waktu(s["sisa"])
     return (f'<style>@keyframes p{{to{{transform:rotate(360deg)}}}}</style>{gambar}<h3>{html.escape(s["nama"])}: {s["persen"]:.0f}%</h3>'
             f'<progress value="{s["persen"]}" max="100" style="width:100%"></progress><p>Berjalan {waktu(s["lama"])} | Sisa sekitar {sisa} | {s["paralel"]} job serentak</p>'
+            f'<p>{"<br>".join(html.escape(a) for a in s.get("alasan", []))}</p>'
             f'<table><tr><th>Job</th><th>Status</th><th>Frame</th><th>Catatan</th></tr>{baris}</table>')
 
 
@@ -138,9 +139,13 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
     J = paralel or jumlah_paralel(max(1, len(antre)))
     batas, mulai, dilewati = [J], time.time(), sum(r["frame"] for r in status.values())
     kunci_data = threading.Lock()
+    alasan_serentak = []
+
+    def catat(pesan):
+        alasan_serentak.append(f"{waktu(time.time() - mulai)}: {pesan}")
 
     def simpan():
-        (akar / "status.tmp").write_text(json.dumps(dict(nama_batch=nama, versi_app=TAG, job=status), indent=1))
+        (akar / "status.tmp").write_text(json.dumps(dict(nama_batch=nama, versi_app=TAG, serentak=alasan_serentak, job=status), indent=1))
         os.replace(akar / "status.tmp", akar / "status.json")
 
     def ringkasan(akhir=False):
@@ -149,7 +154,7 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
             beres = sum(r["total"] if r["status"] in ("selesai", "gagal") else r["frame"] for r in status.values())
             baru, lewat = beres - dilewati, time.time() - mulai
             sisa = (total - beres) / (baru / lewat) if baru > 0 else None
-            return dict(nama=nama, persen=100 * beres / total, lama=lewat, sisa=0 if akhir else sisa, paralel=batas[0], akhir=akhir,
+            return dict(nama=nama, persen=100 * beres / total, lama=lewat, sisa=0 if akhir else sisa, paralel=batas[0], akhir=akhir, alasan=alasan_serentak[-4:],
                         job={i: dict(r) for i, r in status.items()})
 
     def satu(j):
@@ -186,7 +191,7 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
             subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-frames:v", "1", "-vf", "scale=320:-2", str(akar / "thumb" / f"{i}.jpg")])
             with kunci_data:
                 r.update(status="selesai", frame=r["total"], detik=round(time.time() - awal, 1), ukuran=video.stat().st_size)
-                r.pop("error", None)
+                r.pop("error", None)  # riwayat tiap percobaan tetap ada di r["riwayat"]
             shutil.rmtree(kerja, ignore_errors=True)
             return True
         r["error"] = (galat or (akar / "log" / f"{i}.err").read_text(errors="replace")[-300:] or f"keluar {p.returncode}").strip()
@@ -201,9 +206,12 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
         with kunci_data:
             r = status[j["id"]]
             if not ok:
+                r.setdefault("riwayat", []).append(dict(percobaan=r["percobaan"], serentak=batas[0], galat=r["error"][:300]))
                 # Kode animasi yang error akan error lagi: tidak diulang.
                 if r["percobaan"] <= 2 and not r["error"].startswith("Kode error"):
                     # Kurangi keserentakan (kemungkinan kehabisan RAM/VRAM) lalu antre ulang.
+                    if batas[0] > 1:
+                        catat(f"turun {batas[0]} ke {batas[0] - 1}: {j['id']} gagal: {r['error'][:100]}")
                     batas[0] = max(1, batas[0] - 1)
                     r.update(status="antre", frame=0)
                     antre.append(j)
@@ -225,9 +233,9 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
             lapor(ringkasan())
     simpan()
     with open(akar / "laporan.csv", "w", newline="") as f:
-        w = csv.DictWriter(f, ["id", "status", "detik", "total", "ukuran", "encoder", "renderer", "cek", "error"], extrasaction="ignore")
+        w = csv.DictWriter(f, ["id", "status", "detik", "total", "ukuran", "encoder", "renderer", "cek", "percobaan", "galat_pertama", "error"], extrasaction="ignore")
         w.writeheader()
-        w.writerows({"id": i, **r} for i, r in status.items())
+        w.writerows({"id": i, **r, "galat_pertama": (r.get("riwayat") or [{}])[0].get("galat", "")} for i, r in status.items())
     with zipfile.ZipFile(akar / f"hasil-{nama}.zip", "w") as z:
         for f in [akar / "laporan.csv", *akar.glob("video/*"), *akar.glob("thumb/*")]:
             z.write(f, f.relative_to(akar))

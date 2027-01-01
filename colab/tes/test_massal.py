@@ -67,6 +67,12 @@ class Uji(unittest.TestCase):
         self.assertEqual(massal.jumlah_paralel(40, 8, 6), 1)
         self.assertEqual(massal.jumlah_paralel(1, 8, 50), 1)
 
+    def test_F01_galat_tetap_terbaca(self):
+        h, d = batch("gagal-sekali", "biasa", paralel=2)
+        r = h["job"]["j0"]
+        self.assertEqual((r["status"], r["percobaan"], r["riwayat"][0]["galat"]), ("selesai", 2, "gangguan acak"))
+        self.assertIn("gangguan acak", (Path(h["folder"]) / "laporan.csv").read_text())
+
 
 if __name__ == "__main__":
     unittest.main()
