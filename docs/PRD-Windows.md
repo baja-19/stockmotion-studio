@@ -130,12 +130,12 @@ Sebelum itu, catatan rilis menulis "belum diuji di laptop".
 | Item | Status | Bukti dan batasan |
 |---|---|---|
 | W-01 | Sebagian | Uji otomatis di laptop Windows 11 untuk v0.9.7 tercatat di folder `hasil-uji/`. Render melalui GUI, jeda/batal, tutup-buka-lanjut, 20 render berurutan, RAM puncak, dan penilaian kenyamanan masih menunggu pemilik. |
-| W-02 | Lulus tes otomatis | Tes unduhan 4/4 lulus di Windows PowerShell 5.1 dan runner Windows; pemutusan koneksi memakai server lokal, bukan internet sungguhan. Unduhan FFmpeg/FFprobe asli dan checksum runner lulus. |
-| W-03 | Lulus jalur render; UI perlu CI | Render menghentikan tugas bila CDN gagal dan melaporkan URL. Tes pratinjau Playwright ada di `tes/ui.test.js`; perlu hasil workflow PR terbaru. |
+| W-02 | Lulus tes otomatis | Tes unduhan 4/4 lulus di Windows PowerShell 5.1 dan runner Windows; pemutusan koneksi memakai server lokal, bukan internet sungguhan. Unduhan FFmpeg/FFprobe asli dan checksum runner lulus pada commit `04c7fcb`. |
+| W-03 | Lulus runner Windows | Render menghentikan tugas bila CDN, Google Fonts, atau fetch luar gagal dan melaporkan alamat. Tes CLI dan pratinjau Edge lulus pada commit `04c7fcb`; tes UI 30/30. |
 | W-04 | Lulus tes render Windows | Tes determinisme render 15/15 di laptop Windows; seed sama menghasilkan keluaran identik dan seed berbeda menghasilkan keluaran berbeda. |
-| W-05 | Lulus pada rencana render; UI perlu CI | CLI memperingatkan pemakaian Web Worker, video, dan audio. Tes UI pratinjau perlu divalidasi oleh workflow PR. |
-| W-16 | Lulus lokal dan runner | ZIP diekstrak ke folder berspasi; FFmpeg dari ZIP digunakan; contoh dirender dan diperiksa dengan ffprobe pada runner release sebelumnya. |
-| W-17 | Perbaikan native menunggu CI | Tes lama berbasis CDP port 9333 gagal di runner release run #15 (ECONNREFUSED). Tes baru `tes/window-smoke.ps1` memeriksa HWND, kontrol `WRY_WEBVIEW`, serta proses browser/renderer WebView2; sudah lulus pada laptop dari ZIP lokal, runner CI belum dijalankan. |
+| W-05 | Lulus runner Windows | CLI dan pratinjau memberi peringatan untuk Web Worker, video, dan audio sebelum render. Tes Edge 30/30 lulus pada commit `04c7fcb`. |
+| W-16 | Lulus runner Windows | Pada commit `04c7fcb`, checksum ZIP cocok, ZIP diekstrak ke folder dengan spasi, FFmpeg/FFprobe dari paket digunakan, dan `contoh/gelombang.html` menghasilkan MP4 640x360, 10 frame yang diverifikasi dengan ffprobe. |
+| W-17 | Lulus runner Windows | Tes lama berbasis CDP port 9333 gagal di runner release run #15 (ECONNREFUSED). Penggantinya `tes/window-smoke.ps1` lulus pada commit `04c7fcb`: jendela Tauri terbuka, kontrol `WRY_WEBVIEW` ditemukan, proses browser dan renderer WebView2 terdeteksi, lalu aplikasi ditutup. |
 | W-08 | Pengukuran lokal tersedia | h264_amf sekitar 17,9% lebih cepat daripada libx264 pada satu adegan 1080p30; selisih SSIM 0,0004. Bukti terbatas pada laptop dan adegan tersebut. |
 | W-06, W-07, W-09 sampai W-15 | Belum dikerjakan | Tetap menunggu urutan W-P0/W-P1 dan persetujuan yang diperlukan. |
 

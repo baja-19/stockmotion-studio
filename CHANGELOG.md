@@ -9,7 +9,8 @@ Rilis ini mengerjakan W-P0 di `docs/PRD-Windows.md`, kecuali uji di laptop (W-01
 - Web Worker, video, dan audio diperingatkan di pratinjau, dan ditanyakan dulu sebelum masuk antrean (W-05).
 - `crypto.getRandomValues` dan `crypto.randomUUID` ikut seed, sehingga render bisa diulang (W-04).
 - Unduhan FFmpeg menampilkan kemajuan, dicoba ulang 3 kali, dan disimpan di `%LOCALAPPDATA%\StockMotion` agar versi baru tidak mengunduh ulang (W-02).
-- Sebelum rilis terbit, ZIP jadi diekstrak dan contoh dirender di runner Windows (W-16). Tes W-17 lama berbasis CDP port 9333 gagal di runner; penggantinya memeriksa jendela native WRY_WEBVIEW dan proses WebView2, dan menunggu hasil CI.
+- ZIP rilis divalidasi di runner Windows (W-16): checksum, ekstraksi folder berspasi, FFmpeg/FFprobe dari paket, serta render contoh yang diverifikasi dengan ffprobe.
+- W-17 native smoke test menggantikan CDP port 9333 yang pernah gagal (ECONNREFUSED). Pada commit `04c7fcb`, jendela Tauri, kontrol `WRY_WEBVIEW`, proses browser/renderer WebView2, dan penutupan aplikasi lulus di [workflow GitHub Windows](https://github.com/baja-19/stockmotion-studio/actions/runs/53075246972).
 
 ### Hasil uji (Linux, 2 inti, tanpa GPU, encoder CPU)
 - cargo test 44/44, tes render 22/22, tes antarmuka 27/27, parameter dan kontras lulus.
