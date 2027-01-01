@@ -97,6 +97,10 @@ class Uji(unittest.TestCase):
         self.assertEqual(h["hambatan"], "Hambatan terbesar per frame: tangkap 90 ms")
         self.assertGreater(len((Path(h["folder"]) / "metrik.csv").read_text().splitlines()), 1)
 
+    def test_F05_alasan_cek(self):
+        h, _ = batch("biasa")
+        self.assertIn("Label AI belum tercatat", h["job"]["j0"]["alasan"])
+
 
 if __name__ == "__main__":
     unittest.main()

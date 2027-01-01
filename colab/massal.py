@@ -239,6 +239,7 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
             shutil.move(path, video)
             cek = subprocess.run([BIN, "cli", "--cek", str(video)], capture_output=True, text=True).stdout
             r["cek"] = next((x.split(":", 1)[1].strip() for x in cek.splitlines() if x.startswith("HASIL:")), "?")
+            r["alasan"] = "; ".join(" ".join(x.split()) for x in cek.splitlines() if x.startswith(("GAGAL", "PERINGATAN")))
             subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-frames:v", "1", "-vf", "scale=320:-2", str(akar / "thumb" / f"{i}.jpg")])
             with kunci_data:
                 r.update(status="selesai", frame=r["total"], detik=round(time.time() - awal, 1), ukuran=video.stat().st_size)
@@ -311,7 +312,7 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
     hambatan = "Hambatan terbesar per frame: {0} {1:.0f} ms".format(max(rata, key=rata.get)[:-3], max(rata.values())) if rata else ""
     simpan()
     with open(akar / "laporan.csv", "w", newline="") as f:
-        w = csv.DictWriter(f, ["id", "status", "detik", "total", "ukuran", "encoder", "renderer", "cek", "percobaan", "galat_pertama", "gambar_ms", "tangkap_ms", "transfer_ms", "encode_ms", "error"], extrasaction="ignore")
+        w = csv.DictWriter(f, ["id", "status", "detik", "total", "ukuran", "encoder", "renderer", "cek", "alasan", "percobaan", "galat_pertama", "gambar_ms", "tangkap_ms", "transfer_ms", "encode_ms", "error"], extrasaction="ignore")
         w.writeheader()
         w.writerows({"id": i, **r, "galat_pertama": (r.get("riwayat") or [{}])[0].get("galat", "")} for i, r in status.items())
     with zipfile.ZipFile(akar / f"hasil-{nama}.zip", "w") as z:
