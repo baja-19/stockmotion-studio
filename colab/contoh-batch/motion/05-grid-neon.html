@@ -1,0 +1,15 @@
+<canvas id="c"></canvas>
+<script>
+const c=document.getElementById('c'),x=c.getContext('2d'),TAU=Math.PI*2;
+let W,H;
+const R=(i,k)=>{const v=Math.sin(i*127.1+k*311.7)*43758.5453;return v-Math.floor(v);};
+const wrap=v=>((v%1)+1)%1;
+const dot=(a,b,r,col)=>{x.fillStyle=col;x.beginPath();x.arc(a,b,r,0,TAU);x.fill();};
+const bg=(a,b)=>{const g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,a);g.addColorStop(1,b);x.fillStyle=g;x.fillRect(0,0,W,H);};
+window.motion={duration:10,setup(w,h){W=c.width=w;H=c.height=h;},
+renderFrame(t){const f=wrap(t/10),p=f*TAU;x.globalCompositeOperation='source-over';
+bg('#14003a','#ff4d8d');dot(W/2,H*.55,H*.23,'#ffd166');x.fillStyle='#0d0221';x.fillRect(0,H*.55,W,H*.45);x.strokeStyle='#22e8ff';x.lineWidth=H*.003;
+for(let i=-20;i<=20;i++){x.beginPath();x.moveTo(W/2+i*W*.015,H*.55);x.lineTo(W/2+i*W*.14,H);x.stroke();}
+for(let i=0;i<14;i++){const z=wrap(i/14+f*2),y=H*(.55+.45*z*z);x.beginPath();x.moveTo(0,y);x.lineTo(W,y);x.stroke();}
+}};
+</script>

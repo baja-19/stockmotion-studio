@@ -1,0 +1,15 @@
+<canvas id="c"></canvas>
+<script>
+const c=document.getElementById('c'),x=c.getContext('2d'),TAU=Math.PI*2;
+let W,H;
+const R=(i,k)=>{const v=Math.sin(i*127.1+k*311.7)*43758.5453;return v-Math.floor(v);};
+const wrap=v=>((v%1)+1)%1;
+const dot=(a,b,r,col)=>{x.fillStyle=col;x.beginPath();x.arc(a,b,r,0,TAU);x.fill();};
+const bg=(a,b)=>{const g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,a);g.addColorStop(1,b);x.fillStyle=g;x.fillRect(0,0,W,H);};
+window.motion={duration:10,setup(w,h){W=c.width=w;H=c.height=h;},
+renderFrame(t){const f=wrap(t/10),p=f*TAU;x.globalCompositeOperation='source-over';
+bg('#0a1440','#5a2a55');for(let i=0;i<46;i++){const s=H*(.022+R(i,2)*.035),y=wrap(R(i,1)-f),
+a=(R(i,3)+.015*Math.sin(p*2+i))*W,b=y*(H+s*6)-s*3;dot(a,b,s*2.2,'rgba(255,150,60,.12)');
+x.fillStyle=`hsl(${20+R(i,4)*22},95%,58%)`;x.beginPath();x.roundRect(a-s*.75,b-s,s*1.5,s*2,s*.6);x.fill();x.fillStyle='#ffe7a3';x.fillRect(a-s*.35,b+s,s*.7,s*.2);}
+}};
+</script>

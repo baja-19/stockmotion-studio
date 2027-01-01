@@ -1,0 +1,15 @@
+<canvas id="c"></canvas>
+<script>
+const c=document.getElementById('c'),x=c.getContext('2d'),TAU=Math.PI*2;
+let W,H;
+const R=(i,k)=>{const v=Math.sin(i*127.1+k*311.7)*43758.5453;return v-Math.floor(v);};
+const wrap=v=>((v%1)+1)%1;
+const dot=(a,b,r,col)=>{x.fillStyle=col;x.beginPath();x.arc(a,b,r,0,TAU);x.fill();};
+const bg=(a,b)=>{const g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,a);g.addColorStop(1,b);x.fillStyle=g;x.fillRect(0,0,W,H);};
+window.motion={duration:10,setup(w,h){W=c.width=w;H=c.height=h;},
+renderFrame(t){const f=wrap(t/10),p=f*TAU;x.globalCompositeOperation='source-over';
+bg('#2a0f3a','#0d1b3e');x.globalCompositeOperation='lighter';
+for(let i=0;i<90;i++){const y=wrap(R(i,1)-f),r=H*(.02+R(i,2)*.07);
+dot((R(i,3)+.03*Math.sin(p+i))*W,y*(H+2*r)-r,r,`hsla(${280+R(i,4)*100},85%,60%,.2)`);}
+}};
+</script>

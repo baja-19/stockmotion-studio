@@ -1,0 +1,15 @@
+<canvas id="c"></canvas>
+<script>
+const c=document.getElementById('c'),x=c.getContext('2d'),TAU=Math.PI*2;
+let W,H;
+const R=(i,k)=>{const v=Math.sin(i*127.1+k*311.7)*43758.5453;return v-Math.floor(v);};
+const wrap=v=>((v%1)+1)%1;
+const dot=(a,b,r,col)=>{x.fillStyle=col;x.beginPath();x.arc(a,b,r,0,TAU);x.fill();};
+const bg=(a,b)=>{const g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,a);g.addColorStop(1,b);x.fillStyle=g;x.fillRect(0,0,W,H);};
+window.motion={duration:10,setup(w,h){W=c.width=w;H=c.height=h;},
+renderFrame(t){const f=wrap(t/10),p=f*TAU;x.globalCompositeOperation='source-over';
+x.fillStyle='#03030c';x.fillRect(0,0,W,H);x.lineCap='round';
+for(let i=0;i<700;i++){const z=wrap(R(i,1)+f*3),a=R(i,2)*TAU,r=z*z*W*.62,l=r*.12;
+x.strokeStyle=`hsla(${200+R(i,3)*90},90%,75%,${z})`;x.lineWidth=H*.004*z;x.beginPath();x.moveTo(W/2+Math.cos(a)*r,H/2+Math.sin(a)*r);x.lineTo(W/2+Math.cos(a)*(r+l),H/2+Math.sin(a)*(r+l));x.stroke();}
+}};
+</script>

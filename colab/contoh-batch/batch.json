@@ -1,0 +1,53 @@
+{
+ "versi_format": 1,
+ "nama_batch": "sepuluh-motion",
+ "bawaan": {
+  "res": "3840x2160",
+  "fps": 60,
+  "durasi": 10,
+  "format": "mp4-h264",
+  "preset": "adobe"
+ },
+ "job": [
+  {
+   "id": "01-aurora",
+   "file": "motion/01-aurora.html"
+  },
+  {
+   "id": "02-warp-bintang",
+   "file": "motion/02-warp-bintang.html"
+  },
+  {
+   "id": "03-bokeh",
+   "file": "motion/03-bokeh.html"
+  },
+  {
+   "id": "04-tata-surya",
+   "file": "motion/04-tata-surya.html"
+  },
+  {
+   "id": "05-grid-neon",
+   "file": "motion/05-grid-neon.html"
+  },
+  {
+   "id": "06-konfeti",
+   "file": "motion/06-konfeti.html"
+  },
+  {
+   "id": "07-equalizer",
+   "file": "motion/07-equalizer.html"
+  },
+  {
+   "id": "08-mandala",
+   "file": "motion/08-mandala.html"
+  },
+  {
+   "id": "09-lampion",
+   "file": "motion/09-lampion.html"
+  },
+  {
+   "id": "10-spiral",
+   "file": "motion/10-spiral.html"
+  }
+ ]
+}

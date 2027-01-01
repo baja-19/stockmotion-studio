@@ -1,0 +1,16 @@
+<canvas id="c"></canvas>
+<script>
+const c=document.getElementById('c'),x=c.getContext('2d'),TAU=Math.PI*2;
+let W,H;
+const R=(i,k)=>{const v=Math.sin(i*127.1+k*311.7)*43758.5453;return v-Math.floor(v);};
+const wrap=v=>((v%1)+1)%1;
+const dot=(a,b,r,col)=>{x.fillStyle=col;x.beginPath();x.arc(a,b,r,0,TAU);x.fill();};
+const bg=(a,b)=>{const g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,a);g.addColorStop(1,b);x.fillStyle=g;x.fillRect(0,0,W,H);};
+window.motion={duration:10,setup(w,h){W=c.width=w;H=c.height=h;},
+renderFrame(t){const f=wrap(t/10),p=f*TAU;x.globalCompositeOperation='source-over';
+bg('#050716','#11163a');for(let i=0;i<300;i++)dot(R(i,1)*W,R(i,2)*H,H*.0012,'#9ab');
+dot(W/2,H/2,H*(.07+.004*Math.sin(p*2)),'#ffc94d');
+for(let k=1;k<=6;k++){const rx=H*(.08+k*.11),ry=rx*.42,a=p*(7-k)+k*2;x.strokeStyle='#ffffff30';x.lineWidth=H*.0015;x.beginPath();x.ellipse(W/2,H/2,rx,ry,0,0,TAU);x.stroke();
+dot(W/2+Math.cos(a)*rx,H/2+Math.sin(a)*ry,H*(.012+R(k,1)*.022),`hsl(${k*55},75%,60%)`);}
+}};
+</script>
