@@ -2,7 +2,7 @@
 
 ## 0.9.9 (1 Januari 2027)
 
-Bagian awal PRD multi-backend. **Colab belum tersedia** dan belum diuji di Windows.
+Bagian awal PRD multi-backend. **Colab belum tersedia** Kode sumber lulus tes di laptop Windows pemilik (45 tes Rust, tes render, tes antarmuka).
 
 - Opsi GPU dimatikan = CPU saja, untuk menggambar frame dan encoding (MBR-P0-005).
 - Antrean dan CLI merender lewat kontrak `RenderBackend` dengan adapter lokal (MBR-P0-002).
