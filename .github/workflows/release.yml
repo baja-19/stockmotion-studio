@@ -45,8 +45,41 @@ jobs:
       - name: Q-01 lisensi dan kerentanan dependensi
         run: bash tes/lisensi-uji.sh
 
-  rilis:
+  # CB-01/CB-02: mesin render Linux tanpa Tauri, dipakai Colab. Runner sama dengan sistem Colab (Ubuntu 24.04).
+  linux:
     needs: periksa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Build mesin render tanpa Tauri
+        working-directory: src-tauri
+        run: cargo build --release --locked --no-default-features --features cli
+
+      - name: Pasang FFmpeg dan font
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu
+
+      - name: cargo test (tanpa Tauri)
+        working-directory: src-tauri
+        run: SM_NO_SANDBOX=1 cargo test --release --locked --no-default-features --features cli
+
+      - name: Tes render (Linux)
+        run: SM_NO_SANDBOX=1 SM_BIN="$PWD/src-tauri/target/release/stockmotion" node tes/render.test.js
+
+      - name: Bungkus binary dan checksum
+        run: |
+          mkdir dist
+          cp src-tauri/target/release/stockmotion dist/stockmotion-linux-x64
+          cd dist && sha256sum stockmotion-linux-x64 > stockmotion-linux-x64.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/
+
+  rilis:
+    needs: [periksa, linux]
     runs-on: windows-latest
     timeout-minutes: 90
     defaults:
@@ -171,6 +204,13 @@ jobs:
           $app = Join-Path $root $name
           & .\tes\window-smoke.ps1 -AppDirectory $app
 
+      - name: Ambil mesin render Linux
+        if: steps.versi.outputs.buat == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: linux
+          path: dist-linux
+
       - name: Terbitkan rilis
         if: steps.versi.outputs.buat == 'true'
         env:
@@ -187,7 +227,9 @@ jobs:
 
           **Diuji di laptop:** berkas rilis ini belum diuji di laptop.
 
+          **stockmotion-linux-x64** adalah mesin render untuk Colab (tanpa tampilan): tes render lulus di runner Ubuntu 24.04 tanpa GPU. Kecepatannya dengan GPU di Colab belum diukur.
+
           Cara pakai: ekstrak ke folder baru, lalu klik dua kali JALANKAN.bat (FFmpeg diunduh saat pertama dipakai).
           EOF
           name="StockMotion-Studio-v$V-windows-x64"
-          gh release create "v$V" "dist/$name.zip" "dist/$name.zip.sha256" --title "StockMotion Studio $V" --notes-file catatan.md --latest --target "$GITHUB_SHA"
+          gh release create "v$V" "dist/$name.zip" "dist/$name.zip.sha256" dist-linux/stockmotion-linux-x64 dist-linux/stockmotion-linux-x64.sha256 --title "StockMotion Studio $V" --notes-file catatan.md --latest --target "$GITHUB_SHA"
