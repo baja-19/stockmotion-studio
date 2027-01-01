@@ -365,29 +365,25 @@ Nomor versi mengikuti tag terbaru di repo. Jangan menimpa rilis.
 
 Seluruh fitur di dokumen ini. Belum ada angka kecepatan di Colab untuk versi 0.9.9, sehingga PRD ini tidak menjanjikan berapa kali lebih cepat.
 
-## 15. Status pengerjaan (1 Januari 2027, kode 5004f4c)
+## 15. Status pengerjaan (1 Januari 2027, v0.10.0)
 
-Fakta di bagian 2 sudah dicocokkan dengan kode: sesuai.
+Fakta di bagian 2 dicocokkan dengan v0.9.9: sesuai.
 
 | ID | Status | Bukti |
 |---|---|---|
-| CB-00 | Sebagian: angka diterima, renderer T4 dicek ulang, menunggu persetujuan | Bagian 16 |
-| CB-01 | Belum | `src-tauri/Cargo.toml` masih mewajibkan Tauri |
-| CB-02 | Belum | `.github/workflows/release.yml` hanya membuat ZIP Windows |
-| CB-03 | Belum | `src-tauri/src/main.rs` tidak punya `--json` atau `--thread` |
-| CB-04 | Belum | `browser.rs` tidak punya `SM_BROWSER_ARGS` atau flag Vulkan |
-| CB-05 | Belum | `engine.rs`, `auto_workers`: maksimal 6, manual 8 |
-| CB-06 | Sebagian | Notebook memasang Chrome, FFmpeg, font; masih kompilasi dari sumber, tanpa checksum |
-| CB-07 s.d. CB-14 | Belum | Berkas `colab/app.py` dan kawan-kawan belum ada |
+| CB-00 | Sudah | Bagian 16 |
+| CB-01 | Sudah | Fitur `cli`; job `linux` di `release.yml` |
+| CB-02 | Sudah | Aset rilis `stockmotion-linux-x64` dan `.sha256` |
+| CB-03 | Sudah | `cli --json`, `--thread`; tes `CB-03` di `tes/render.test.js` |
+| CB-04 | Sebagian: belum diukur di T4 | `SM_BROWSER_ARGS`; notebook memilih Vulkan atau EGL |
+| CB-05 | Sudah | `auto_workers`: hanya build tanpa Tauri yang mengikuti jumlah inti |
+| CB-06 | Sebagian: belum dijalankan di Colab | `colab/StockMotion_Colab.ipynb`; checksum salah ditolak (diuji di kontainer Linux) |
+| CB-07 s.d. CB-14 | Belum | Loader, penjadwal, loading, resume belum ada |
 | CB-15, CB-16 | Belum | - |
-| U-01 s.d. U-08 | Belum | - |
+| U-01, U-02 | Belum | Menunggu notebook dijalankan di Colab |
+| U-03 s.d. U-08 | Belum | - |
 
-Coba jalan notebook di kontainer Linux (2 inti, tanpa GPU, **bukan Colab**): sel selain pemasangan apt berjalan;
-build v0.9.9 270 detik; contoh 1080p30 10 detik selesai 18,2 detik (gelombang) dan 41,7 detik (tahun baru),
-encoder libx264. Render 4K60, sel pemasangan apt, dan GPU belum dicoba.
-
-Catatan untuk CB-00 di T4: v0.9.9 belum memakai flag Vulkan (CB-04), jadi gambar frame bisa saja tetap
-dikerjakan CPU walau GPU tersedia. Baris "Gambar oleh" di hasil menunjukkan yang sebenarnya.
+Tahap 1 lulus bila satu video 4K selesai di Colab T4. Itu belum dibuktikan.
 
 ## 16. Hasil CB-00 (dijalankan pemilik di Colab, 1 Januari 2027, v0.9.9)
 
@@ -406,7 +402,9 @@ RAM 13,6 GB, driver 580.82.07.
 - Waktu build: 797 detik (CPU) dan 563 detik (T4).
 - Sandbox Chrome tidak jalan di kedua runtime; uji dilakukan dengan `--no-sandbox` sebagai pengguna bukan root.
 - Renderer WebGL: "tidak ada". Notebook saat itu tidak memasang `libnvidia-gl`, jadi belum bisa disimpulkan T4 tidak
-  bisa menggambar. Dicek ulang dengan `colab/Cek_GPU.ipynb`.
+  bisa menggambar.
+- Cek ulang (`colab/Cek_GPU.ipynb`, dengan `libnvidia-gl-580`): flag aplikasi v0.9.9 tetap "tidak ada"; dengan flag
+  Vulkan atau `--use-angle=gl-egl`, renderer menjadi Tesla T4. Jadi **T4 bisa menggambar**.
 - Pembanding laptop pemilik (`hasil-uji/benchmark-4k60.json`, v0.9.7, AMD Athlon Silver 3050U, h264_amf):
   gelombang 4K60 10 detik 230,6 detik, setara Colab T4.
 
