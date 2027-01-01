@@ -1,0 +1,11 @@
+StockMotion 0.9.8 | Windows 11 Home Single Language | AMD Athlon Silver 3050U with Radeon Graphics (2 inti) | RAM 10.6 GB | disk kosong 66.0 GB
+Browser: C:\Program Files (x86)\Microsoft/Edge/Application/msedge.exe
+FFmpeg: ffmpeg version 6.1.1-essentials_build-www.gyan.dev Copyright (c) 2000-2023 the FFmpeg developers
+K-01 render 1080p30 10 dtk: LULUS. 69.2 dtk (siapkan 34.2, frame 34.6, gabung 0.2, verifikasi 0.2); 1920x1080, 300 frame · h264, 30/1 FPS · h264_amf · per frame: gambar 0 ms, tangkap 313 ms, transfer 31 ms, encode 111 ms · GPU gambar: ANGLE (AMD, AMD Radeon(TM) Graphics (0x000015D8) Direct3D11 vs_5_0 ps_5_0, D3D11) · Centang label AI saat mengunggah · siapkan 34.2 dtk, frame 34.6 dtk, gabung 0.2 dtk, verifikasi 0.2 dtk | Syarat Adobe: LULUS
+Encoder GPU yang jalan: h264_amf
+P-02 acuan CPU: LULUS. x264 (CPU): 3.0 MB, SSIM 0.9955, 93.5 dtk (siapkan 40.0, frame 53.0, gabung 0.3, verifikasi 0.3); 1920x1080, 240 frame · h264, 30/1 FPS · libx264 · per frame: gambar 1 ms, tangkap 139 ms, transfer 24 ms, encode 158 ms · GPU gambar: ANGLE (AMD, AMD Radeon(TM) Graphics (0x000015D8) Direct3D11 vs_5_0 ps_5_0, D3D11) · Centang label AI saat mengunggah · siapkan 40.0 dtk, frame 53.0 dtk, gabung 0.3 dtk, verifikasi 0.3 dtk
+K-04a encoder GPU asli / P-02: LULUS. GPU: 7.1 MB, SSIM 0.9951, 59.1 dtk (siapkan 20.4, frame 37.9, gabung 0.6, verifikasi 0.2); 1920x1080, 240 frame · h264, 30/1 FPS · h264_amf · per frame: gambar 2 ms, tangkap 107 ms, transfer 19 ms, encode 31 ms · GPU gambar: ANGLE (AMD, AMD Radeon(TM) Graphics (0x000015D8) Direct3D11 vs_5_0 ps_5_0, D3D11) · Centang label AI saat mengunggah · siapkan 20.4 dtk, frame 37.9 dtk, gabung 0.6 dtk, verifikasi 0.2 dtk
+K-04b cadangan CPU saat GPU gagal (kegagalan buatan): LULUS. 115.0 dtk (siapkan 25.7, frame 23.1, gabung 0.1, verifikasi 0.1); Encoder GPU gagal, dilanjutkan dengan CPU · 1920x1080, 150 frame · h264, 30/1 FPS · libx264 · per frame: gambar 0 ms, tangkap 61 ms, transfer 14 ms, encode 67 ms · GPU gambar: ANGLE (AMD, AMD Radeon(TM) Graphics (0x000015D8) Direct3D11 vs_5_0 ps_5_0, D3D11) · Centang label AI saat mengunggah · siapkan 25.7 dtk, frame 23.1 dtk, gabung 0.1 dtk, verifikasi 0.1 dtk
+K-05 Recycle Bin: LULUS. File masuk Recycle Bin dan bisa dipulihkan.
+
+Selesai: semua lulus
