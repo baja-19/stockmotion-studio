@@ -54,7 +54,7 @@ async function until(what, fn, seconds = 60) {
     });
   }
 
-  if (win && process.env.SM_SKIP_W17 !== '1') await test('W-17 jendela asli terbuka, antarmuka termuat, lalu tertutup', async () => {
+  if (win) await test('W-17 jendela asli terbuka, antarmuka termuat, lalu tertutup', async () => {
     const { chromium } = require('playwright');
     const port = 9333;
     const child = cp.spawn(exe, [], { cwd: app, stdio: 'ignore', env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` } });
@@ -89,7 +89,6 @@ async function until(what, fn, seconds = 60) {
     }
   });
 
-  if (win && process.env.SM_SKIP_W17 === '1') console.log('W-17 dijalankan terpisah melalui tes/window-smoke.ps1');
   console.log(failed ? `\n${failed} gagal` : '\nsemua lulus');
   process.exit(failed ? 1 : 0);
 })();

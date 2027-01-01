@@ -137,13 +137,21 @@ jobs:
           7z a -tzip "$name.zip" "$name"
           sha256sum "$name.zip" > "$name.zip.sha256"
 
-      # W-16 memeriksa ZIP. W-17 memakai tes jendela native, bukan CDP port 9333.
-      - name: W-16 uji ZIP hasil rilis
+      # WebView2 versi baru mengabaikan variabel lingkungan pada proses ber-hak admin seperti di runner,
+      # jadi port debug untuk tes antarmuka dibuka lewat kebijakan mesin (hanya di runner sekali pakai ini).
+      - name: Buka port debug WebView2 di runner
+        if: steps.versi.outputs.buat == 'true'
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item -Path $key -Force | Out-Null
+          Set-ItemProperty -Path $key -Name 'StockMotion.exe' -Value '--remote-debugging-port=9333'
+
+      - name: W-16 dan W-17 uji ZIP hasil rilis dan isi jendelanya
         if: steps.versi.outputs.buat == 'true'
         timeout-minutes: 20
         env:
           V: ${{ steps.versi.outputs.v }}
-          SM_SKIP_W17: '1'
         run: |
           name="StockMotion-Studio-v$V-windows-x64"
           (cd dist && sha256sum -c "$name.zip.sha256")
@@ -151,7 +159,7 @@ jobs:
           7z x "dist/$name.zip" -o"$folder" > /dev/null
           NODE_PATH="$(cygpath -w "$PWD/tes/node_modules")" node tes/zip.test.js "$folder/$name" "$V"
 
-      - name: W-17 buka jendela Tauri dan verifikasi WebView2
+      - name: W-17 jendela native dan proses WebView2
         if: steps.versi.outputs.buat == 'true'
         timeout-minutes: 2
         shell: pwsh

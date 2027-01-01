@@ -2,7 +2,7 @@
 
 ## 0.9.8 (1 Januari 2027)
 
-Rilis ini mengerjakan W-P0 di `docs/PRD-Windows.md`, kecuali uji di laptop (W-01). **Belum diuji di laptop.**
+Rilis ini mengerjakan W-P0 di `docs/PRD-Windows.md`, kecuali uji di laptop (W-01). **Rilis ini belum diuji di laptop.**
 
 ### Perubahan
 - Kode yang memuat berkas dari internet (CDN, Google Fonts, fetch) tidak lagi selesai diam-diam: alamatnya disebut di pratinjau dan render dihentikan (W-03).
@@ -10,14 +10,17 @@ Rilis ini mengerjakan W-P0 di `docs/PRD-Windows.md`, kecuali uji di laptop (W-01
 - `crypto.getRandomValues` dan `crypto.randomUUID` ikut seed, sehingga render bisa diulang (W-04).
 - Unduhan FFmpeg menampilkan kemajuan, dicoba ulang 3 kali, dan disimpan di `%LOCALAPPDATA%\StockMotion` agar versi baru tidak mengunduh ulang (W-02).
 - ZIP rilis divalidasi di runner Windows (W-16): checksum, ekstraksi folder berspasi, FFmpeg/FFprobe dari paket, serta render contoh yang diverifikasi dengan ffprobe.
-- W-17 native smoke test menggantikan CDP port 9333 yang pernah gagal (ECONNREFUSED). Pada commit `04c7fcb`, jendela Tauri, kontrol `WRY_WEBVIEW`, proses browser/renderer WebView2, dan penutupan aplikasi lulus di [workflow GitHub Windows](https://github.com/baja-19/stockmotion-studio/actions/runs/53075246972).
+- Jendela asli dari ZIP dibuka di runner Windows (W-17): antarmuka, pratinjau, dan pemeriksaan sistem harus termuat, lalu aplikasi ditutup.
 
 ### Hasil uji (Linux, 2 inti, tanpa GPU, encoder CPU)
-- cargo test 44/44, tes render 22/22, tes antarmuka 27/27, parameter dan kontras lulus.
+- cargo test 44/44, tes render 22/22, tes antarmuka 30/30, parameter dan kontras lulus.
 - Hasil uji di runner GitHub Windows ada di bagian bawah catatan rilis. Di sana juga diuji unduhan FFmpeg yang diputus di tengah (server lokal).
 
 ### Uji laptop pada v0.9.7, bukan rilis ini
 Dicatat oleh sesi ChatGPT di `hasil-uji/`, tidak saya verifikasi: semua uji otomatis lulus di Athlon 3050U (K-01, K-04, K-05, 4K60 10 detik lewat baris perintah). Uji lewat jendela aplikasi belum dilakukan.
+
+### Uji awal di laptop pada artefak CI 0.9.8, bukan rilis ini
+Dicatat oleh sesi ChatGPT, tidak saya verifikasi: checksum cocok, `JALANKAN.bat` mengunduh FFmpeg dan jendela `StockMotion Studio 0.9.8` terbuka. Render lewat jendela, jeda, tutup, dan lanjut belum diuji.
 
 ### Belum diuji atau belum ditangani
 - Laptop pemilik (W-01) dengan rilis ini: jendela, render, jeda, tutup, lanjut.
