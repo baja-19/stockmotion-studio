@@ -77,7 +77,7 @@ class Uji(unittest.TestCase):
         h, d = batch("gagal-sekali", *["biasa"] * 7, paralel=4, env={"TIRUAN_DETIK": "0.2"})
         self.assertTrue(all(r["status"] == "selesai" for r in h["job"].values()))
         self.assertEqual(max(int(x.split()[2]) for x in (d / "jejak").read_text().splitlines()), 4)
-        self.assertFalse(json.loads((Path(h["folder"]) / "status.json").read_text())["serentak"])
+        self.assertNotIn("turun", " ".join(h["serentak"] if "serentak" in h else json.loads((Path(h["folder"]) / "status.json").read_text())["serentak"]))
 
     def test_F02_galat_sumber_daya_turun_lalu_naik(self):
         h, d = batch(*["biasa"] * 8, paralel=4, env={"TIRUAN_BATAS": "2", "TIRUAN_DETIK": "0.2"})
@@ -85,6 +85,12 @@ class Uji(unittest.TestCase):
         alasan = " ".join(json.loads((Path(h["folder"]) / "status.json").read_text())["serentak"])
         self.assertIn("turun", alasan); self.assertIn("naik", alasan)
         self.assertTrue(massal.sumber_daya("", -9) and not massal.sumber_daya("Kode error: memory", 1))
+
+    def test_F03_memavailable_dan_peringatan(self):
+        f = Path(tempfile.mkdtemp()) / "meminfo"; f.write_text("MemFree: 1 kB\nMemAvailable:   8000000 kB\n")
+        self.assertAlmostEqual(massal.ram_tersedia(f), 8.192)
+        h, _ = batch("biasa", "biasa", paralel=50)
+        self.assertIn("melebihi", (Path(h["folder"]) / "status.json").read_text())
 
 
 if __name__ == "__main__":

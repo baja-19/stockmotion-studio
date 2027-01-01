@@ -13,3 +13,4 @@ laporan/
 *.sqlite
 *key*.json
 src-tauri/gen/
+__pycache__/

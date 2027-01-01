@@ -67,11 +67,18 @@ def muat(proyek):
     return str(nama), jobs
 
 
+def ram_tersedia(berkas="/proc/meminfo"):
+    """MemAvailable dalam GB: termasuk cache yang bisa dilepas, tidak seperti halaman kosong saja."""
+    for baris in Path(berkas).read_text().splitlines():
+        if baris.startswith("MemAvailable:"):
+            return int(baris.split()[1]) * 1024 / 1e9
+    raise RuntimeError("MemAvailable tidak ditemukan")
+
+
 def jumlah_paralel(n_job, core=None, ram_gb=None):
     """Job serentak: core + 1, dibatasi RAM (kira-kira 2,5 GB per job, sisakan 2 GB) dan 12."""
     core = core or os.cpu_count() or 2
-    if ram_gb is None:
-        ram_gb = os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 1e9
+    ram_gb = ram_tersedia() if ram_gb is None else ram_gb
     return max(1, min(n_job, core + 1, int((ram_gb - 2) / 2.5), 12))
 
 
@@ -156,6 +163,10 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
 
     def catat(pesan):
         alasan_serentak.append(f"{waktu(time.time() - mulai)}: {pesan}")
+
+    mampu = jumlah_paralel(max(1, len(antre)))
+    if paralel > mampu:
+        catat(f"PERINGATAN: PARALEL={paralel} melebihi perkiraan kemampuan mesin ini ({mampu} job)")
 
     def simpan():
         (akar / "status.tmp").write_text(json.dumps(dict(nama_batch=nama, versi_app=TAG, serentak=alasan_serentak, job=status), indent=1))
