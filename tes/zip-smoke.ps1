@@ -57,8 +57,12 @@ $ffprobe = Join-Path $bin 'ffprobe.exe'
 Assert (Test-Path -LiteralPath $ffmpeg -PathType Leaf) 'ffmpeg.exe tidak terpasang di folder hasil ekstrak'
 Assert (Test-Path -LiteralPath $ffprobe -PathType Leaf) 'ffprobe.exe tidak terpasang di folder hasil ekstrak'
 $env:PATH = "$bin;$env:PATH"
-$ffmpegVersion = (& $ffmpeg -version | Select-Object -First 1)
-Assert ($LASTEXITCODE -eq 0 -and $ffmpegVersion -match 'ffmpeg version') "FFmpeg dari paket tidak dapat dijalankan: $ffmpegVersion"
+# Tampung seluruh output sebelum mengambil baris pertama. Select-Object -First 1
+# langsung pada proses native dapat menutup pipe terlalu cepat dan mengubah exit code.
+$ffmpegOutput = & $ffmpeg -version 2>&1
+$ffmpegExit = $LASTEXITCODE
+$ffmpegVersion = ([string](@($ffmpegOutput)[0])).Trim()
+Assert ($ffmpegExit -eq 0 -and $ffmpegVersion -match 'ffmpeg version') "FFmpeg dari paket tidak dapat dijalankan (exit $ffmpegExit): $ffmpegVersion"
 Write-Output "LULUS W-16 FFmpeg dari ZIP: $ffmpegVersion"
 
 $outDir = Join-Path $DestinationRoot 'hasil render dari paket'
