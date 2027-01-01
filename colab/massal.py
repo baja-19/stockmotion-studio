@@ -1,0 +1,269 @@
+"""Render Massal StockMotion (CB-07 s.d. CB-10). Dipakai oleh Render_Massal.ipynb."""
+import base64, csv, hashlib, html, json, os, re, shutil, subprocess, threading, time, urllib.request, zipfile
+from pathlib import Path
+
+TAG = "v0.10.0"
+BIN, CHROME = f"/usr/local/bin/stockmotion-{TAG}", "/usr/bin/google-chrome"
+BAWAAN = dict(res="1920x1080", fps=30, durasi=10, format="mp4-h264", preset="adobe", seed=1, blur=1, supersample=False, prioritas=5)
+EXT = {"mp4-h264": "mp4", "mp4-hevc": "mp4", "mov-prores": "mov", "webm-vp9": "webm"}
+
+
+def ekstrak(zip_path, tujuan):
+    """Buka ZIP; tolak path yang keluar folder dan isi lebih dari 500 MB."""
+    akar = Path(tujuan).resolve()
+    with zipfile.ZipFile(zip_path) as z:
+        if sum(i.file_size for i in z.infolist()) > 500e6:
+            raise ValueError("Isi ZIP lebih dari 500 MB")
+        for i in z.infolist():
+            if not (akar / i.filename).resolve().is_relative_to(akar):
+                raise ValueError(f"Path berbahaya di ZIP: {i.filename}")
+        z.extractall(akar)
+    return akar
+
+
+def muat(proyek):
+    """Baca batch.json, batch.csv, atau semua motion/*.html. Semua kesalahan dilaporkan sekaligus."""
+    p = Path(proyek).resolve()
+    nama, dasar = "batch", {}
+    if (p / "batch.json").exists():
+        d = json.loads((p / "batch.json").read_text("utf-8-sig"))
+        nama, dasar, mentah = d.get("nama_batch", nama), d.get("bawaan", {}), d.get("job", [])
+    elif (p / "batch.csv").exists():
+        with open(p / "batch.csv", encoding="utf-8-sig", newline="") as f:
+            mentah = [{k: v for k, v in r.items() if v} for r in csv.DictReader(f)]
+    else:
+        mentah = [{"id": f.stem[:26], "file": str(f.relative_to(p))} for f in sorted((p / "motion").glob("*.html"))]
+    salah, jobs, ids = [], [], set()
+    if not re.fullmatch(r"[\w-]+", str(nama)):
+        salah.append("nama_batch hanya huruf, angka, - dan _")
+    if not 1 <= len(mentah) <= 100:
+        salah.append(f"Jumlah job harus 1 sampai 100, ada {len(mentah)}")
+    for n, m in enumerate(mentah, 1):
+        j = {**BAWAAN, **dasar, **m}
+        i, berkas = str(j.get("id", "")), str(j.get("file", ""))
+        di = f"job {n} ({i or '?'})"
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,26}", i):
+            salah.append(f"{di}: id 1-26 karakter huruf, angka, - atau _")
+        if i.lower() in ids:
+            salah.append(f"{di}: id ganda")
+        ids.add(i.lower())
+        f = (p / berkas).resolve()
+        if not berkas or not f.is_relative_to(p) or not f.is_file():
+            salah.append(f"{di}: file tidak ditemukan di proyek: {berkas}")
+        try:
+            j.update(fps=int(j["fps"]), durasi=float(j["durasi"]), seed=int(j["seed"]), blur=int(j["blur"]), prioritas=int(j["prioritas"]))
+            w, h = map(int, str(j["res"]).split("x"))
+            if not (16 <= w <= 4096 and 16 <= h <= 4096 and 1 <= j["fps"] <= 60 and 0 < j["durasi"] <= 60):
+                salah.append(f"{di}: res maks 4096, fps 1-60, durasi maks 60 detik")
+        except (ValueError, TypeError):
+            salah.append(f"{di}: res, fps, durasi, seed, blur, atau prioritas bukan angka yang sah")
+        if j["format"] not in EXT:
+            salah.append(f"{di}: format harus salah satu dari {', '.join(EXT)}")
+        j["supersample"] = str(j["supersample"]).lower() in ("true", "1", "ya")
+        jobs.append(j)
+    if salah:
+        raise ValueError("\n".join(salah))
+    return str(nama), jobs
+
+
+def jumlah_paralel(n_job, core=None, ram_gb=None):
+    """Job serentak: core + 1, dibatasi RAM (kira-kira 2,5 GB per job, sisakan 2 GB) dan 12."""
+    core = core or os.cpu_count() or 2
+    if ram_gb is None:
+        ram_gb = os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 1e9
+    return max(1, min(n_job, core + 1, int((ram_gb - 2) / 2.5), 12))
+
+
+def kunci(proyek, job, penanda):
+    h = hashlib.sha256(json.dumps([job, penanda, TAG], sort_keys=True).encode())
+    for f in sorted(Path(proyek).rglob("*")):
+        # HTML job lain tidak memengaruhi hasil job ini; aset lain iya.
+        if f.is_file() and (f.suffix.lower() not in (".html", ".json", ".csv", ".gif") or f == Path(proyek) / job["file"]):
+            h.update(str(f.relative_to(proyek)).encode() + f.read_bytes())
+    return h.hexdigest()
+
+
+def waktu(detik):
+    d = int(max(0, detik))
+    return f"{d // 3600}j {d % 3600 // 60}m" if d >= 3600 else f"{d // 60}m {d % 60}d"
+
+
+def tampilan(s, gif=None):
+    """HTML gambar loading, progres batch, dan perkiraan sisa waktu."""
+    gambar = (f'<img src="data:image/gif;base64,{gif}" width="64">' if gif else
+              '<div style="width:48px;height:48px;border:6px solid #ccc;border-top-color:#1a73e8;border-radius:50%;animation:p 1s linear infinite"></div>')
+    if s["akhir"]:
+        gambar = "<b>Selesai</b>"
+    baris = "".join(f"<tr><td>{html.escape(i)}</td><td>{r['status']}</td><td>{r['frame']}/{r['total']}</td><td>{html.escape(r.get('error', ''))[:120]}</td></tr>"
+                    for i, r in s["job"].items())
+    sisa = "menghitung..." if s["sisa"] is None else waktu(s["sisa"])
+    return (f'<style>@keyframes p{{to{{transform:rotate(360deg)}}}}</style>{gambar}<h3>{html.escape(s["nama"])}: {s["persen"]:.0f}%</h3>'
+            f'<progress value="{s["persen"]}" max="100" style="width:100%"></progress><p>Berjalan {waktu(s["lama"])} | Sisa sekitar {sisa} | {s["paralel"]} job serentak</p>'
+            f'<table><tr><th>Job</th><th>Status</th><th>Frame</th><th>Catatan</th></tr>{baris}</table>')
+
+
+def argumen(job, berkas, out, kerja, thread, sendiri):
+    a = [BIN, "cli", str(berkas), "--out", str(out), "--kerja", str(kerja), "--json", "--thread", str(thread)]
+    for k in ("res", "fps", "durasi", "format", "preset", "seed", "blur"):
+        a += [f"--{k}", f"{job[k]:g}" if k == "durasi" else str(job[k])]
+    if not sendiri:
+        a += ["--worker", "1"]
+    return a + (["--supersample"] if job["supersample"] else [])
+
+
+def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, penanda="", biner=None):
+    """Render semua job. Job selesai dengan kunci sama dilewati. Mengembalikan isi status.json."""
+    global BIN
+    BIN = biner or BIN
+    proyek = Path(proyek).resolve()
+    nama, jobs = muat(proyek)
+    akar = Path(hasil).resolve() / nama
+    for d in ("video", "thumb", "log", "tmp"):
+        (akar / d).mkdir(parents=True, exist_ok=True)
+    if prefix:  # pengguna biasa harus bisa menulis hasil
+        subprocess.run(["chown", "-R", "sm:sm", str(akar), str(proyek)], check=True)
+    try:
+        lama = json.loads((akar / "status.json").read_text())["job"]
+    except (OSError, ValueError, KeyError):
+        lama = {}
+    status = {}
+    for j in jobs:
+        k = kunci(proyek, j, penanda)
+        r = lama.get(j["id"], {})
+        jadi = r.get("status") == "selesai" and r.get("kunci") == k and (akar / "video" / f"{j['id']}.{EXT[j['format']]}").exists()
+        total = round(j["durasi"] * j["fps"])
+        status[j["id"]] = r if jadi else dict(status="antre", kunci=k, percobaan=0, frame=0, total=total)
+    antre = sorted((j for j in jobs if status[j["id"]]["status"] != "selesai"), key=lambda j: (j["prioritas"], -j["durasi"] * j["fps"] * eval_luas(j)))
+    J = paralel or jumlah_paralel(max(1, len(antre)))
+    batas, mulai, dilewati = [J], time.time(), sum(r["frame"] for r in status.values())
+    kunci_data = threading.Lock()
+
+    def simpan():
+        (akar / "status.tmp").write_text(json.dumps(dict(nama_batch=nama, versi_app=TAG, job=status), indent=1))
+        os.replace(akar / "status.tmp", akar / "status.json")
+
+    def ringkasan(akhir=False):
+        with kunci_data:
+            total = sum(r["total"] for r in status.values())
+            beres = sum(r["total"] if r["status"] in ("selesai", "gagal") else r["frame"] for r in status.values())
+            baru, lewat = beres - dilewati, time.time() - mulai
+            sisa = (total - beres) / (baru / lewat) if baru > 0 else None
+            return dict(nama=nama, persen=100 * beres / total, lama=lewat, sisa=0 if akhir else sisa, paralel=batas[0], akhir=akhir,
+                        job={i: dict(r) for i, r in status.items()})
+
+    def satu(j):
+        r, i = status[j["id"]], j["id"]
+        out, kerja = akar / "tmp" / i, akar / "tmp" / f"{i}-kerja-{r['kunci'][:8]}"
+        out.mkdir(exist_ok=True)
+        if prefix:
+            subprocess.run(["chown", "-R", "sm:sm", str(out)], check=True)
+        awal, path, galat = time.time(), None, ""
+        a = argumen(j, proyek / j["file"], out, kerja, max(1, (os.cpu_count() or 2) // J), len(jobs) == 1)
+        with open(akar / "log" / f"{i}.jsonl", "a") as log, open(akar / "log" / f"{i}.err", "w") as err:
+            p = subprocess.Popen([*prefix, "env", *(f"{k}={v}" for k, v in (env or {}).items()), *a], stdout=subprocess.PIPE, stderr=err, text=True)
+            for baris in p.stdout:
+                log.write(baris)
+                try:
+                    d = json.loads(baris)
+                    with kunci_data:
+                        if d["tipe"] == "mulai":
+                            r.update(encoder=d["encoder"], renderer=d["renderer"])
+                        elif d["tipe"] == "progres":
+                            r["frame"] = d["frame"]
+                        elif d["tipe"] == "selesai":
+                            path = d["path"]
+                        elif d["tipe"] == "galat":
+                            galat = d["pesan"]
+                except (ValueError, KeyError, TypeError):
+                    pass
+            p.wait()
+        if p.returncode == 0 and path:
+            video = akar / "video" / f"{i}.{EXT[j['format']]}"
+            shutil.move(path, video)
+            cek = subprocess.run([BIN, "cli", "--cek", str(video)], capture_output=True, text=True).stdout
+            r["cek"] = next((x.split(":", 1)[1].strip() for x in cek.splitlines() if x.startswith("HASIL:")), "?")
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-frames:v", "1", "-vf", "scale=320:-2", str(akar / "thumb" / f"{i}.jpg")])
+            with kunci_data:
+                r.update(status="selesai", frame=r["total"], detik=round(time.time() - awal, 1), ukuran=video.stat().st_size)
+                r.pop("error", None)
+            shutil.rmtree(kerja, ignore_errors=True)
+            return True
+        r["error"] = (galat or (akar / "log" / f"{i}.err").read_text(errors="replace")[-300:] or f"keluar {p.returncode}").strip()
+        return False
+
+    jalan = {}
+    def bungkus(j):
+        try:
+            ok = satu(j)
+        except Exception as e:  # satu job rusak tidak boleh menghentikan batch
+            ok, status[j["id"]]["error"] = False, str(e)
+        with kunci_data:
+            r = status[j["id"]]
+            if not ok:
+                # Kode animasi yang error akan error lagi: tidak diulang.
+                if r["percobaan"] <= 2 and not r["error"].startswith("Kode error"):
+                    # Kurangi keserentakan (kemungkinan kehabisan RAM/VRAM) lalu antre ulang.
+                    batas[0] = max(1, batas[0] - 1)
+                    r.update(status="antre", frame=0)
+                    antre.append(j)
+                else:
+                    r["status"] = "gagal"
+
+    while antre or jalan:
+        while antre and len(jalan) < batas[0]:
+            j = antre.pop(0)
+            with kunci_data:
+                status[j["id"]].update(status="jalan", percobaan=status[j["id"]]["percobaan"] + 1)
+            jalan[j["id"]] = t = threading.Thread(target=bungkus, args=(j,), daemon=True)
+            t.start()
+        time.sleep(1)
+        jalan = {i: t for i, t in jalan.items() if t.is_alive()}
+        with kunci_data:
+            simpan()
+        if lapor:
+            lapor(ringkasan())
+    simpan()
+    with open(akar / "laporan.csv", "w", newline="") as f:
+        w = csv.DictWriter(f, ["id", "status", "detik", "total", "ukuran", "encoder", "renderer", "cek", "error"], extrasaction="ignore")
+        w.writeheader()
+        w.writerows({"id": i, **r} for i, r in status.items())
+    with zipfile.ZipFile(akar / f"hasil-{nama}.zip", "w") as z:
+        for f in [akar / "laporan.csv", *akar.glob("video/*"), *akar.glob("thumb/*")]:
+            z.write(f, f.relative_to(akar))
+    if lapor:
+        lapor(ringkasan(True))
+    return dict(nama_batch=nama, job=status, folder=str(akar), detik=time.time() - mulai)
+
+
+def eval_luas(j):
+    w, h = str(j["res"]).split("x")
+    return int(w) * int(h)
+
+
+def siapkan():
+    """Pasang alat di runtime Colab (root). Mengembalikan (env, prefix, penanda renderer)."""
+    def sh(c):
+        subprocess.run(["bash", "-o", "pipefail", "-c", c], check=True)
+    sh("apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ffmpeg curl vulkan-tools libvulkan1 fonts-dejavu fonts-liberation fonts-noto-color-emoji >/dev/null")
+    gpu = shutil.which("nvidia-smi") is not None
+    if gpu:
+        sh("DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libnvidia-gl-$(nvidia-smi --query-gpu=driver_version --format=csv,noheader | head -1 | cut -d. -f1) >/dev/null || echo 'PERINGATAN: pustaka grafis NVIDIA gagal dipasang'")
+    if not os.path.exists(CHROME):
+        sh("curl -fsSL -o /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq /tmp/chrome.deb >/dev/null")
+    basis = f"https://github.com/baja-19/stockmotion-studio/releases/download/{TAG}/stockmotion-linux-x64"
+    isi = urllib.request.urlopen(basis, timeout=120).read()
+    if hashlib.sha256(isi).hexdigest() != urllib.request.urlopen(basis + ".sha256", timeout=60).read().decode().split()[0]:
+        raise RuntimeError("Checksum tidak cocok, berkas ditolak")
+    Path(BIN).write_bytes(isi)
+    os.chmod(BIN, 0o755)
+    if subprocess.run(["id", "sm"], capture_output=True).returncode:
+        sh("useradd -m sm")
+    prefix = ["runuser", "-u", "sm", "--"]
+    env = {"HOME": "/home/sm", "SM_BROWSER": CHROME}
+    uji = [*prefix, "env", "HOME=/home/sm", CHROME, "--headless=new", "--dump-dom", "about:blank"]
+    if subprocess.run(uji, capture_output=True, timeout=90).returncode:
+        env["SM_NO_SANDBOX"] = "1"
+        print("PERINGATAN: sandbox Chrome dimatikan. Hanya render HTML yang Anda percaya.")
+    if gpu:
+        env["SM_BROWSER_ARGS"] = "--use-angle=gl-egl"
+    return env, prefix, "egl" if gpu else "cpu"
