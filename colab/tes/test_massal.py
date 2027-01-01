@@ -512,8 +512,9 @@ class Uji(unittest.TestCase):
         dipanggil = []
 
         def render_palsu(proyek_arg, hasil_arg, env=None, prefix=(), paralel=0,
-                         lapor=None, penanda="", biner=None):
+                         lapor=None, penanda="", biner=None, drive_dir=None, mode="Final"):
             dipanggil.append(paralel)
+            self.assertEqual(mode, "Final")
             folder = Path(hasil_arg) / "uji_benchmark"
             for sub in ("video", "thumb", "tmp"):
                 (folder / sub).mkdir(parents=True, exist_ok=True)
@@ -777,6 +778,120 @@ class Uji(unittest.TestCase):
         self.assertTrue((Path(hasil_lanjut["folder"]) / "video" / "a.mp4").exists())
         self.assertEqual(hasil_lanjut["job"]["a"]["percobaan"], 1)
 
+
+    def test_mode_draf_hanya_diterapkan_saat_dipilih_dan_tidak_memutasi_job_asli(self):
+        asli = [{"id": "a", "res": "3840x2160", "fps": 60, "durasi": 10}]
+        final = massal.terapkan_mode(asli, "Final")
+        draf = massal.terapkan_mode(asli, "Draf (1080p30)")
+        self.assertEqual(final[0]["res"], "3840x2160")
+        self.assertEqual(final[0]["fps"], 60)
+        self.assertEqual(draf[0]["res"], "1920x1080")
+        self.assertEqual(draf[0]["fps"], 30)
+        self.assertEqual(asli[0]["res"], "3840x2160")
+        self.assertEqual(asli[0]["fps"], 60)
+        self.assertEqual(massal.normalisasi_mode("Final"), "Final")
+        self.assertEqual(massal.normalisasi_mode("Draf (1080p30)"), "Draf")
+        with self.assertRaisesRegex(ValueError, "Final atau Draf"):
+            massal.normalisasi_mode("Low Quality")
+
+    def test_render_mode_draf_menggunakan_1080p30_dan_mencatat_mode(self):
+        proyek = Path(tempfile.mkdtemp())
+        hasil = Path(tempfile.mkdtemp())
+        (proyek / "a.html").write_text("<html></html>", encoding="utf-8")
+        (proyek / "batch.json").write_text(json.dumps({
+            "nama_batch": "uji_mode_draf",
+            "job": [{
+                "id": "a", "file": "a.html", "res": "3840x2160",
+                "fps": 60, "durasi": 1,
+            }],
+        }), encoding="utf-8")
+
+        class ProsesPalsu:
+            def __init__(self, baris):
+                self.stdout = iter(baris)
+                self.returncode = 0
+
+            def wait(self):
+                return self.returncode
+
+        argumen_render = []
+
+        def popen_palsu(args, **kwargs):
+            argumen_render.extend(args)
+            folder = Path(args[args.index("--out") + 1])
+            video = folder / "hasil.mp4"
+            video.write_bytes(b"video-draf")
+            return ProsesPalsu([
+                json.dumps({"tipe": "progres", "frame": 1, "total": 30}) + "\n",
+                json.dumps({"tipe": "selesai", "path": str(video)}) + "\n",
+            ])
+
+        def run_palsu(args, **kwargs):
+            return SimpleNamespace(
+                returncode=0,
+                stdout="HASIL: lulus\n" if "--cek" in args else "",
+                stderr="",
+            )
+
+        with patch.object(massal, "jumlah_paralel", return_value=1):
+            with patch.object(massal.shutil, "which", return_value=None):
+                with patch.object(massal.subprocess, "Popen", side_effect=popen_palsu):
+                    with patch.object(massal.subprocess, "run", side_effect=run_palsu):
+                        hasil_render = massal.render_massal(
+                            proyek, hasil, paralel=1, biner="fake-renderer", mode="Draf"
+                        )
+
+        self.assertEqual(argumen_render[argumen_render.index("--res") + 1], "1920x1080")
+        self.assertEqual(argumen_render[argumen_render.index("--fps") + 1], "30")
+        self.assertEqual(hasil_render["mode_render"], "Draf")
+        self.assertEqual(hasil_render["job"]["a"]["total"], 30)
+        status = json.loads((Path(hasil_render["folder"]) / "status.json").read_text(encoding="utf-8"))
+        self.assertEqual(status["mode_render"], "Draf")
+        html_tampilan = massal.tampilan({
+            "nama": "uji", "mode_render": "Draf", "persen": 0, "lama": 0,
+            "sisa": None, "paralel": 1, "akhir": False, "job": {},
+        })
+        self.assertIn("Mode render: <strong>Draf</strong>", html_tampilan)
+        with open(Path(hasil_render["folder"]) / "laporan.csv", encoding="utf-8", newline="") as f:
+            job = next(csv.DictReader(f))
+        self.assertEqual(job["mode_render"], "Draf")
+
+    def test_benchmark_draf_memakai_parameter_draf_dan_menyimpan_mode(self):
+        proyek = Path(tempfile.mkdtemp())
+        hasil = Path(tempfile.mkdtemp())
+        (proyek / "a.html").write_text("<html></html>", encoding="utf-8")
+        (proyek / "batch.json").write_text(json.dumps({
+            "nama_batch": "uji_benchmark_draf",
+            "job": [{"id": "a", "file": "a.html", "res": "3840x2160", "fps": 60, "durasi": 1}],
+        }), encoding="utf-8")
+        mode_diteruskan = []
+
+        def render_palsu(proyek_arg, hasil_arg, env=None, prefix=(), paralel=0,
+                         lapor=None, penanda="", biner=None, drive_dir=None, mode="Final"):
+            mode_diteruskan.append(mode)
+            self.assertEqual(mode, "Draf")
+            folder = Path(hasil_arg) / "uji_benchmark_draf"
+            folder.mkdir(parents=True, exist_ok=True)
+            metrik = folder / "metrik.csv"
+            with open(metrik, "w", newline="", encoding="utf-8") as f:
+                w = csv.DictWriter(f, ["batas_paralel", "job_aktif"])
+                w.writeheader()
+                w.writerow({"batas_paralel": paralel, "job_aktif": 1})
+            return {
+                "job": {"a": {"status": "selesai", "total": 30}},
+                "detik": 10,
+                "metrik_csv": str(metrik),
+                "folder": str(folder),
+            }
+
+        with patch.object(massal, "render_massal", side_effect=render_palsu):
+            hasil_benchmark = massal.uji_paralel(proyek, hasil, nilai=(1,), mode="Draf")
+
+        self.assertEqual(mode_diteruskan, ["Draf"])
+        self.assertEqual(hasil_benchmark["mode_render"], "Draf")
+        config = json.loads(Path(hasil_benchmark["konfigurasi"]).read_text(encoding="utf-8"))
+        self.assertEqual(config["mode_render"], "Draf")
+        self.assertEqual(config["fps_total_terbaik"], 3.0)
 
 if __name__ == "__main__":
     unittest.main()
