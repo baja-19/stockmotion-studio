@@ -346,15 +346,18 @@ def argumen(job, berkas, out, kerja, thread, sendiri):
     return a + (["--supersample"] if job["supersample"] else [])
 
 
-def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, penanda="", biner=None):
+def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, penanda="", biner=None, drive_dir=None):
     """Render semua job. Job selesai dengan kunci sama dilewati. Mengembalikan isi status.json."""
     global BIN
     BIN = biner or BIN
     proyek = Path(proyek).resolve()
     nama, jobs = muat(proyek)
     akar = Path(hasil).resolve() / nama
+    drive_akar = Path(drive_dir).expanduser() / nama if drive_dir else None
     for d in ("video", "thumb", "log", "tmp"):
         (akar / d).mkdir(parents=True, exist_ok=True)
+        if drive_akar:
+            (drive_akar / d).mkdir(parents=True, exist_ok=True)
     if prefix:  # pengguna biasa harus bisa menulis hasil
         subprocess.run(["chown", "-R", "sm:sm", str(akar), str(proyek)], check=True)
     try:
@@ -449,15 +452,19 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
         metrik_terakhir = sekarang
 
     def simpan():
-        (akar / "status.tmp").write_text(json.dumps(dict(
+        isi_status = json.dumps(dict(
             nama_batch=nama, versi_app=TAG, perubahan_paralel=perubahan_paralel,
             kapasitas_otomatis=kapasitas_otomatis, paralel_manual=paralel,
             paralel_terpilih=J, sumber_paralel=sumber_paralel,
             fingerprint_batch=fingerprint, peringatan_paralel=peringatan_paralel,
             analisis_hambatan=ringkasan_hambatan,
-            metrik_csv=str(metrik_path), job=status
-        ), indent=1))
+            metrik_csv=str(metrik_path),
+            drive_folder=str(drive_akar) if drive_akar else "",
+            job=status
+        ), indent=1)
+        (akar / "status.tmp").write_text(isi_status, encoding="utf-8")
         os.replace(akar / "status.tmp", akar / "status.json")
+
 
     def ringkasan(akhir=False):
         with kunci_data:
@@ -486,6 +493,13 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
     def pasca_proses(j, r, video, awal):
         cek = ""
         kesalahan = []
+        if drive_akar:
+            try:
+                folder_video_drive = drive_akar / "video"
+                folder_video_drive.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(video, folder_video_drive / video.name)
+            except Exception as e:
+                kesalahan.append(f"Salin video ke Google Drive gagal: {e}")
         try:
             hasil_cek = subprocess.run(
                 [BIN, "cli", "--cek", str(video)], capture_output=True, text=True
@@ -676,7 +690,7 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
             z.write(f, f.relative_to(akar))
     if lapor:
         lapor(ringkasan(True))
-    return dict(nama_batch=nama, job=status, perubahan_paralel=perubahan_paralel, kapasitas_otomatis=kapasitas_otomatis, paralel_manual=paralel, paralel_terpilih=J, sumber_paralel=sumber_paralel, peringatan_paralel=peringatan_paralel, analisis_hambatan=ringkasan_hambatan, metrik_csv=str(metrik_path), folder=str(akar), detik=time.time() - mulai)
+    return dict(nama_batch=nama, job=status, perubahan_paralel=perubahan_paralel, kapasitas_otomatis=kapasitas_otomatis, paralel_manual=paralel, paralel_terpilih=J, sumber_paralel=sumber_paralel, peringatan_paralel=peringatan_paralel, analisis_hambatan=ringkasan_hambatan, metrik_csv=str(metrik_path), drive_folder=str(drive_akar) if drive_akar else "", folder=str(akar), detik=time.time() - mulai)
 
 
 def eval_luas(j):
@@ -690,7 +704,7 @@ def fingerprint_batch(proyek, jobs, penanda):
 
 
 def uji_paralel(proyek, hasil, env=None, prefix=(), nilai=(1, 2, 3, 5, 10),
-                lapor=None, penanda="", biner=None):
+                lapor=None, penanda="", biner=None, drive_dir=None):
     """Benchmark batch identik pada beberapa tingkat paralel; simpan pilihan tercepat."""
     proyek = Path(proyek).resolve()
     nama, jobs = muat(proyek)
@@ -798,6 +812,11 @@ def uji_paralel(proyek, hasil, env=None, prefix=(), nilai=(1, 2, 3, 5, 10),
         w = csv.DictWriter(f, kolom, extrasaction="ignore")
         w.writeheader()
         w.writerows(baris_laporan)
+    if drive_dir:
+        folder_benchmark_drive = Path(drive_dir).expanduser() / nama
+        folder_benchmark_drive.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(csv_path, folder_benchmark_drive / csv_path.name)
+        shutil.copy2(config_path, folder_benchmark_drive / config_path.name)
 
     hasil_benchmark = {
         "status": "selesai",

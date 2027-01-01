@@ -535,9 +535,12 @@ class Uji(unittest.TestCase):
                 "folder": str(folder),
             }
 
+        drive_dir = Path(tempfile.mkdtemp()) / "MyDrive" / "StockMotion"
         with patch.object(massal, "render_massal", side_effect=render_palsu):
-            hasil_benchmark = massal.uji_paralel(proyek, hasil)
+            hasil_benchmark = massal.uji_paralel(proyek, hasil, drive_dir=drive_dir)
 
+        self.assertTrue((drive_dir / "uji_benchmark" / "benchmark-paralel.csv").exists())
+        self.assertTrue((drive_dir / "uji_benchmark" / "paralel-default.json").exists())
         self.assertEqual(dipanggil, [1, 2, 3, 5, 10])
         self.assertEqual(hasil_benchmark["paralel_default"], 3)
         self.assertAlmostEqual(hasil_benchmark["fps_total_terbaik"], 100 / 70, places=3)
@@ -713,6 +716,51 @@ class Uji(unittest.TestCase):
         self.assertEqual(hasil_render["job"]["a"]["status"], "selesai")
         self.assertEqual(hasil_render["job"]["b"]["status"], "selesai")
         self.assertTrue(thumb_a_mulai.is_set())
+
+    def test_drive_menyalin_video_ke_drive(self):
+        proyek = Path(tempfile.mkdtemp())
+        hasil_lokal_1 = Path(tempfile.mkdtemp())
+        hasil_lokal_2 = Path(tempfile.mkdtemp())
+        drive_dir = Path(tempfile.mkdtemp()) / "MyDrive" / "StockMotion"
+        (proyek / "a.html").write_text("<html></html>", encoding="utf-8")
+        (proyek / "batch.json").write_text(json.dumps({
+            "nama_batch": "uji_drive_resume",
+            "job": [{"id": "a", "file": "a.html", "res": "16x16", "fps": 1, "durasi": 1}],
+        }), encoding="utf-8")
+
+        class ProsesPalsu:
+            def __init__(self, baris):
+                self.stdout = iter(baris)
+                self.returncode = 0
+
+            def wait(self):
+                return self.returncode
+
+        def popen_palsu(args, **kwargs):
+            out = Path(args[args.index("--out") + 1]) / "hasil.mp4"
+            out.write_bytes(b"video-drive-test")
+            return ProsesPalsu([
+                json.dumps({"tipe": "progres", "frame": 1}) + "\n",
+                json.dumps({"tipe": "selesai", "path": str(out)}) + "\n",
+            ])
+
+        def run_palsu(args, **kwargs):
+            return SimpleNamespace(returncode=0, stdout="HASIL: lulus\n" if "--cek" in args else "", stderr="")
+
+        with patch.object(massal, "jumlah_paralel", return_value=1):
+            with patch.object(massal.shutil, "which", return_value=None):
+                with patch.object(massal.subprocess, "Popen", side_effect=popen_palsu):
+                    with patch.object(massal.subprocess, "run", side_effect=run_palsu):
+                        hasil_pertama = massal.render_massal(
+                            proyek, hasil_lokal_1, paralel=1, biner="fake-renderer",
+                            drive_dir=drive_dir,
+                        )
+
+        drive_batch = drive_dir / "uji_drive_resume"
+        video_drive = drive_batch / "video" / "a.mp4"
+        self.assertEqual(hasil_pertama["drive_folder"], str(drive_batch))
+        self.assertEqual(video_drive.read_bytes(), b"video-drive-test")
+
 
 if __name__ == "__main__":
     unittest.main()
