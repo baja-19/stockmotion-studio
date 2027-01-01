@@ -76,27 +76,27 @@ const ok = (cond, message) => { if (!cond) throw new Error(message); };
     await type(page, `<script src="${url}"></script><canvas></canvas>`);
     await page.waitForFunction(() => {
       const bar = document.getElementById('errbar');
-      return bar && !bar.hidden && bar.textContent.includes('Kode memuat berkas dari internet: https://cdn.invalid/three.min.js');
+      return bar && !bar.hidden && bar.textContent.includes('Kode memuat berkas dari internet: https://cdn.invalid');
     }, null, { timeout: 5000 });
     const message = await page.locator('#errbar').innerText();
-    ok(message.includes('Pustaka dari CDN diblokir'), message);
-    ok(message.includes(url), message);
+    ok(message.includes('Render berjalan tanpa internet'), message);
+    ok(message.includes(new URL(url).origin), message);
   });
 
   await test('W-05 pratinjau memperingatkan video/audio sebelum Render diklik', async () => {
     await type(page, '<canvas></canvas><video></video><audio></audio>');
-    await page.waitForFunction(() => document.querySelector('#status .warn')?.textContent.includes('Elemen video/audio terdeteksi'), null, { timeout: 5000 });
-    const message = await page.locator('#status').innerText();
-    ok(message.includes('Elemen video/audio terdeteksi'), message);
+    await page.waitForFunction(() => !document.getElementById('risk').hidden && document.getElementById('risk').textContent.includes('video atau audio'), null, { timeout: 5000 });
+    const message = await page.locator('#risk').innerText();
+    ok(message.includes('video atau audio') && message.includes('tidak bisa dikendalikan'), message);
     ok(await page.isEnabled('#render'), 'peringatan seharusnya tidak otomatis memblokir Render');
   });
 
   await test('W-05 pratinjau memperingatkan Web Worker sebelum Render diklik', async () => {
     const code = '<canvas></canvas><script>const u=URL.createObjectURL(new Blob(["setInterval(()=>{},1000)"],{type:"text/javascript"}));try{const w=new Worker(u);w.terminate()}catch(e){}</script>';
     await type(page, code);
-    await page.waitForFunction(() => document.querySelector('#status .warn')?.textContent.includes('Web Worker terdeteksi'), null, { timeout: 5000 });
-    const message = await page.locator('#status').innerText();
-    ok(message.includes('Web Worker terdeteksi') && message.includes('timer di dalam worker'), message);
+    await page.waitForFunction(() => !document.getElementById('risk').hidden && document.getElementById('risk').textContent.includes('Web Worker'), null, { timeout: 5000 });
+    const message = await page.locator('#risk').innerText();
+    ok(message.includes('Web Worker') && message.includes('waktunya tidak bisa dikendalikan'), message);
     ok(await page.isEnabled('#render'), 'peringatan seharusnya tidak otomatis memblokir Render');
   });
 
