@@ -102,7 +102,7 @@ fn snapshot(app: &App, st: &Settings) -> Result<String, String> {
     let (w, h) = ((st.width as f64 * k) as u32, (st.height as f64 * k) as u32);
     let id = app.local.add(&st.code, &st.project_dir);
     let result = (|| {
-        let mut worker = Worker::open(&Spec { url: app.local.url(&id, st.seed, w, h), width: w, height: h, scale: 1.0, alpha: false }, false)?;
+        let mut worker = Worker::open(&Spec { url: app.local.url(&id, st.seed, w, h), width: w, height: h, scale: 1.0, alpha: false }, false, false)?;
         worker.info()?;
         let png = worker.frame(5.0f64.min(st.duration / 2.0))?;
         let tmp = std::env::temp_dir().join(format!("sm-loop-t{id}.png"));

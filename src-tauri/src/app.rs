@@ -1,4 +1,5 @@
 //! Perintah Tauri dan antrean render.
+use crate::backend::{LocalBackend, RenderBackend};
 use crate::db::{Asset, Db, Job};
 use crate::engine::{self, Control, Settings};
 use crate::ffmpeg::{self, s};
@@ -42,7 +43,7 @@ fn taskbar(handle: &AppHandle, state: Taskbar) {
 fn run_job(app: &App, handle: &AppHandle, id: i64, json_text: &str, ctl: &Arc<Control>, percent: &AtomicU64) -> Result<Option<(String, Option<(i64, PathBuf, Settings)>)>, String> {
     let st: Settings = serde_json::from_str(json_text).map_err(|e| e.to_string())?;
     let last = Mutex::new(None::<std::time::Instant>);
-    let out = engine::render(&app.local, &st, &app.data.join("work").join(id.to_string()), ctl, &|p| {
+    let out = LocalBackend(&app.local).render(&st, &app.data.join("work").join(id.to_string()), ctl, &|p| {
         let pct = (p.done * 100 / p.total.max(1)).min(99);
         percent.store(pct, Ordering::SeqCst);
         let mut l = last.lock().unwrap();

@@ -4,6 +4,7 @@ mod browser;
 mod db;
 mod engine;
 mod ffmpeg;
+mod backend;
 mod monitor;
 mod pdh;
 mod server;
@@ -96,7 +97,7 @@ fn cli(a: &[String]) -> i32 {
         let stop: u64 = opt("jeda-di", "0").parse().unwrap_or(0);
         let work = std::path::PathBuf::from(opt("kerja", &std::env::temp_dir().join(format!("sm-cli-{}", std::process::id())).to_string_lossy()));
         let c2 = ctl.clone();
-        let r = engine::render(&local, &st, &work, &ctl, &|p| {
+        let r = backend::RenderBackend::render(&backend::LocalBackend(&local), &st, &work, &ctl, &|p| {
             if stop > 0 && p.done >= stop { c2.pause.store(true, std::sync::atomic::Ordering::SeqCst); }
             if p.done == 0 { for w in p.warnings.iter().filter(|w| w.contains("tidak bisa dikendalikan")) { println!("PERINGATAN: {w}"); } }
             if p.done % 60 == 0 || p.done == p.total || p.done == p.total / 10 { println!("{}/{} {:.2} fps sisa {:.0} dtk ({} worker)", p.done, p.total, p.fps, p.eta, p.workers); }

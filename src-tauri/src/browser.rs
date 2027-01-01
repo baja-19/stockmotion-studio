@@ -41,7 +41,7 @@ pub fn sweep() {
 
 pub struct Spec { pub url: String, pub width: u32, pub height: u32, pub scale: f64, pub alpha: bool }
 
-pub struct Worker { child: Child, ws: WebSocket<MaybeTlsStream<TcpStream>>, session: String, id: u64, profile: PathBuf, fast: bool, alpha: bool, pub timing: Timing }
+pub struct Worker { child: Child, ws: WebSocket<MaybeTlsStream<TcpStream>>, session: String, id: u64, profile: PathBuf, fast: bool, software: bool, alpha: bool, pub timing: Timing }
 
 /// Total waktu per tahap (detik) untuk satu worker.
 #[derive(Default, Clone, Copy)]
@@ -55,6 +55,11 @@ static IDLE: Mutex<Vec<(Instant, Worker)>> = Mutex::new(Vec::new());
 /// Tutup semua browser yang menganggur (dipanggil saat aplikasi atau CLI selesai).
 pub fn drain() { let all: Vec<(Instant, Worker)> = IDLE.lock().unwrap().drain(..).collect(); drop(all); }
 
+fn gpu_flags(software: bool) -> &'static [&'static str] {
+    if software { &["--disable-gpu", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] }
+    else { &["--enable-gpu", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] }
+}
+
 fn errors(v: &Value) -> Result<(), String> {
     let list: Vec<&str> = v.as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect()).unwrap_or_default();
     if list.is_empty() { Ok(()) } else { Err(format!("Kode error: {}", list.join(" | "))) }
@@ -62,13 +67,14 @@ fn errors(v: &Value) -> Result<(), String> {
 
 impl Worker {
     /// Pakai browser yang masih hangat bila ada; halaman selalu dimuat ulang sehingga keadaan bersih.
-    pub fn open(spec: &Spec, fast: bool) -> Result<Worker, String> {
+    /// `software` = CPU Only: gambar frame tanpa GPU. Browser hanya dipakai ulang bila modenya sama.
+    pub fn open(spec: &Spec, fast: bool, software: bool) -> Result<Worker, String> {
         loop {
-            let idle = IDLE.lock().unwrap().pop();
+            let idle = { let mut l = IDLE.lock().unwrap(); l.iter().rposition(|x| x.1.software == software).map(|i| l.remove(i)) };
             let Some((_, mut w)) = idle else { break };
             if w.load(spec, fast).is_ok() { return Ok(w); }
         }
-        let mut w = Worker::launch()?;
+        let mut w = Worker::launch(software)?;
         w.load(spec, fast)?;
         Ok(w)
     }
@@ -85,12 +91,13 @@ impl Worker {
         if l.len() < 6 { l.push((Instant::now(), self)); }
     }
 
-    fn launch() -> Result<Worker, String> {
+    fn launch(software: bool) -> Result<Worker, String> {
         let profile = std::env::temp_dir().join(format!("sm-browser-{}-{}", std::process::id(), SERIAL.fetch_add(1, Ordering::SeqCst)));
         let mut cmd = Command::new(find_browser()?);
         cmd.args(["--headless=new", "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check", "--mute-audio", "--hide-scrollbars",
             "--force-color-profile=srgb", "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
-            "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "--disable-background-networking", "--no-proxy-server", "--disable-component-update", "--enable-gpu", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"]);
+            "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "--disable-background-networking", "--no-proxy-server", "--disable-component-update"]);
+        cmd.args(gpu_flags(software));
         if std::env::var("SM_NO_SANDBOX").is_ok() { cmd.arg("--no-sandbox"); }
         cmd.arg(format!("--user-data-dir={}", profile.display())).arg("about:blank").stdout(Stdio::null()).stderr(Stdio::piped());
         let mut child = quiet(&mut cmd).spawn().map_err(|e| format!("Gagal menjalankan browser: {e}"))?;
@@ -102,7 +109,7 @@ impl Worker {
         let ws_url = match rx.recv_timeout(Duration::from_secs(30)) { Ok(u) => u, Err(_) => { let _ = child.kill(); return Err("Browser tidak merespons".into()); } };
         let (ws, _) = tungstenite::client::connect_with_config(&ws_url, Some(tungstenite::protocol::WebSocketConfig { max_message_size: None, max_frame_size: None, ..Default::default() }), 0).map_err(|e| e.to_string())?;
         if let MaybeTlsStream::Plain(s) = ws.get_ref() { let _ = s.set_read_timeout(Some(Duration::from_secs(120))); let _ = s.set_nodelay(true); }
-        let mut w = Worker { child, ws, session: String::new(), id: 0, profile, fast: false, alpha: false, timing: Timing::default() };
+        let mut w = Worker { child, ws, session: String::new(), id: 0, profile, fast: false, software, alpha: false, timing: Timing::default() };
         let t = w.call("Target.createTarget", json!({"url": "about:blank"}))?;
         let a = w.call("Target.attachToTarget", json!({"targetId": t["targetId"], "flatten": true}))?;
         w.session = a["sessionId"].as_str().ok_or("sesi browser gagal")?.to_string();
@@ -211,5 +218,13 @@ impl Drop for Worker {
         let _ = self.child.kill();
         let _ = self.child.wait();
         let _ = std::fs::remove_dir_all(&self.profile);
+    }
+}
+
+#[cfg(test)]
+mod tes_mode_gambar {
+    #[test] fn cpu_only_tanpa_gpu() {
+        assert!(super::gpu_flags(true).contains(&"--disable-gpu") && !super::gpu_flags(true).contains(&"--enable-gpu"));
+        assert!(super::gpu_flags(false).contains(&"--enable-gpu"));
     }
 }

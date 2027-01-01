@@ -1,5 +1,13 @@
 # Catatan perubahan
 
+## 0.9.9 (1 Januari 2027)
+
+Bagian awal PRD multi-backend. **Colab belum tersedia** dan belum diuji di Windows.
+
+- Opsi GPU dimatikan = CPU saja, untuk menggambar frame dan encoding (MBR-P0-005).
+- Antrean dan CLI merender lewat kontrak `RenderBackend` dengan adapter lokal (MBR-P0-002).
+- Belum ada: Google OAuth, MCP client, runtime Colab, transfer proyek, CLI Linux tanpa Tauri.
+
 ## 0.9.8 (1 Januari 2027)
 
 Rilis ini mengerjakan W-P0 di `docs/PRD-Windows.md`, kecuali uji di laptop (W-01). **Rilis ini belum diuji di laptop.**

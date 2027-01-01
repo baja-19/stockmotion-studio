@@ -213,18 +213,18 @@ fn calibrate(local: &Local, raw: &Settings, count: u64, stop: &(dyn Fn() -> bool
         let (codec, ext) = format_of(&st.format)?;
         let encoder = ffmpeg::pick_encoder(codec, st.gpu, st.width, st.height);
         let sp = spec(local, &id, &st);
-        let mut first = Worker::open(&sp, st.fast)?;
+        let mut first = Worker::open(&sp, st.fast, !st.gpu)?;
         let info = first.info()?;
         let mut risks = info.risks.clone();
         let gpu_renderer = first.gpu();
-        let mut second = Worker::open(&sp, st.fast)?;
+        let mut second = Worker::open(&sp, st.fast, !st.gpu)?;
         let sequential = !random_access_ok(&mut first, &mut second, &st)?;
         let limit = if sequential { 1 } else { auto_workers(&st) };
         let n = total.min(count);
         let picks = sample_frames(start, total, n);
         let mut pool = vec![first];
         if limit > 1 { pool.push(second); }
-        while pool.len() < limit as usize { pool.push(Worker::open(&sp, st.fast)?); }
+        while pool.len() < limit as usize { pool.push(Worker::open(&sp, st.fast, !st.gpu)?); }
         for w in pool.iter_mut() { w.frame(start as f64 / st.fps)?; } // pemanasan
         // Kalibrasi jumlah worker: lebih banyak belum tentu lebih cepat.
         let mut workers = limit;
@@ -540,7 +540,7 @@ pub fn render(local: &Local, raw: &Settings, work: &Path, ctl: &Arc<Control>, pr
                 if attempt > 0 { worker = None; retried.fetch_add(1, Ordering::SeqCst); std::thread::sleep(std::time::Duration::from_millis(500)); }
                 let mut counted = 0u64;
                 let result = (|| -> Result<(), String> {
-                    if worker.is_none() { let mut w = Worker::open(&sp, st.fast)?; w.info()?; worker = Some((w, 0)); }
+                    if worker.is_none() { let mut w = Worker::open(&sp, st.fast, !st.gpu)?; w.info()?; worker = Some((w, 0)); }
                     let (w, at) = worker.as_mut().unwrap();
                     if fixed.sequential { while *at < from { for k in 0..st.subframes { w.seek(time_of(&st, *at, k))?; } *at += 1; } }
                     let mut enc = Encoder::start(&encode_args(&st, &fixed.encoder, n, st.subframes, &part))?;
@@ -663,7 +663,7 @@ pub fn profile(local: &Local, raw: &Settings) -> Result<Vec<Point>, String> {
     let st = normalize(raw)?;
     let id = local.add(&st.code, &st.project_dir);
     let result = (|| {
-        let mut w = Worker::open(&spec(local, &id, &st), st.fast)?;
+        let mut w = Worker::open(&spec(local, &id, &st), st.fast, !st.gpu)?;
         let info = w.info()?;
         let step = (st.duration / 120.0).max(1.0);
         let n = (st.duration / step).ceil() as u64;
@@ -695,7 +695,7 @@ pub fn loop_check(local: &Local, raw: &Settings) -> Result<Loop, String> {
     st.supersample = false; st.alpha = false;
     let id = local.add(&st.code, &st.project_dir);
     let result = (|| {
-        let mut w = Worker::open(&spec(local, &id, &st), false)?;
+        let mut w = Worker::open(&spec(local, &id, &st), false, !st.gpu)?;
         let contract = w.info()?.contract;
         let a = w.frame(0.0)?;
         if !contract { for f in 1..(st.duration * st.fps) as u64 { w.seek(f as f64 / st.fps)?; } }

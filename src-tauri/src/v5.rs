@@ -44,7 +44,7 @@ pub async fn bench(app: S<'_>, settings: Settings) -> Result<Value, String> {
         let result = (|| {
             let spec = Spec { url: a.local.url(&id, st.seed, st.width, st.height), width: st.width, height: st.height, scale: 1.0, alpha: false };
             let t0 = Instant::now();
-            let mut w = Worker::open(&spec, true)?;
+            let mut w = Worker::open(&spec, true, false)?;
             w.info()?;
             let open = t0.elapsed().as_secs_f64();
             let mut v = w.bench(30)?;
