@@ -104,6 +104,17 @@ def tampilan(s, gif=None):
             f'<table><tr><th>Job</th><th>Status</th><th>Frame</th><th>Catatan</th></tr>{baris}</table>')
 
 
+# Galat karena mesin kewalahan; hanya ini yang menurunkan jumlah serentak.
+SUMBER_DAYA = re.compile(r"tidak merespons|tidak selesai dimuat|sesi browser|memory|memori|cannot allocate|enomem|nvenc|openencodesession|cuda|"
+                         r"resource temporarily|broken pipe|no space|timed? ?out|batas waktu|crash", re.I)
+TUNGGU_MULAI = 120.0  # detik: job berikutnya menunggu job sebelumnya mengirim progres
+JEDA = 1.0
+
+
+def sumber_daya(galat, kode):
+    return kode in (-9, 137) or (not galat.startswith("Kode ") and bool(SUMBER_DAYA.search(galat)))
+
+
 def argumen(job, berkas, out, kerja, thread, sendiri):
     a = [BIN, "cli", str(berkas), "--out", str(out), "--kerja", str(kerja), "--json", "--thread", str(thread)]
     for k in ("res", "fps", "durasi", "format", "preset", "seed", "blur"):
@@ -137,6 +148,8 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
         status[j["id"]] = r if jadi else dict(status="antre", kunci=k, percobaan=0, frame=0, total=total)
     antre = sorted((j for j in jobs if status[j["id"]]["status"] != "selesai"), key=lambda j: (j["prioritas"], -j["durasi"] * j["fps"] * eval_luas(j)))
     J = paralel or jumlah_paralel(max(1, len(antre)))
+    # gelombang: naik tiap batas berubah, agar banyak kegagalan serempak hanya menurunkan satu tingkat.
+    gelombang, sukses, berjalan_sejak = [0], [0], {}
     batas, mulai, dilewati = [J], time.time(), sum(r["frame"] for r in status.values())
     kunci_data = threading.Lock()
     alasan_serentak = []
@@ -175,6 +188,7 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
                         if d["tipe"] == "mulai":
                             r.update(encoder=d["encoder"], renderer=d["renderer"])
                         elif d["tipe"] == "progres":
+                            berjalan_sejak.pop(i, None)
                             r["frame"] = d["frame"]
                         elif d["tipe"] == "selesai":
                             path = d["path"]
@@ -194,6 +208,7 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
                 r.pop("error", None)  # riwayat tiap percobaan tetap ada di r["riwayat"]
             shutil.rmtree(kerja, ignore_errors=True)
             return True
+        r["kode"] = p.returncode
         r["error"] = (galat or (akar / "log" / f"{i}.err").read_text(errors="replace")[-300:] or f"keluar {p.returncode}").strip()
         return False
 
@@ -205,27 +220,39 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
             ok, status[j["id"]]["error"] = False, str(e)
         with kunci_data:
             r = status[j["id"]]
+            berjalan_sejak.pop(j["id"], None)
+            if ok:
+                sukses[0] += 1
+                if sukses[0] >= 2 and batas[0] < J:
+                    catat(f"naik {batas[0]} ke {batas[0] + 1}: 2 job berhasil berturut-turut")
+                    batas[0], sukses[0] = batas[0] + 1, 0
+                    gelombang[0] += 1
             if not ok:
                 r.setdefault("riwayat", []).append(dict(percobaan=r["percobaan"], serentak=batas[0], galat=r["error"][:300]))
                 # Kode animasi yang error akan error lagi: tidak diulang.
-                if r["percobaan"] <= 2 and not r["error"].startswith("Kode error"):
-                    # Kurangi keserentakan (kemungkinan kehabisan RAM/VRAM) lalu antre ulang.
-                    if batas[0] > 1:
-                        catat(f"turun {batas[0]} ke {batas[0] - 1}: {j['id']} gagal: {r['error'][:100]}")
-                    batas[0] = max(1, batas[0] - 1)
+                berat = sumber_daya(r["error"], r.get("kode"))
+                sukses[0] = 0
+                if berat and batas[0] > 1 and r.get("gelombang") == gelombang[0]:
+                    catat(f"turun {batas[0]} ke {batas[0] - 1}: {j['id']} gagal karena sumber daya: {r['error'][:100]}")
+                    batas[0] -= 1
+                    gelombang[0] += 1
+                # Kegagalan karena keramaian diberi kesempatan lebih banyak.
+                if r["percobaan"] <= (4 if berat and J > 1 else 2) and not r["error"].startswith("Kode "):
                     r.update(status="antre", frame=0)
                     antre.append(j)
                 else:
                     r["status"] = "gagal"
 
     while antre or jalan:
-        while antre and len(jalan) < batas[0]:
+        # Satu per satu: job berikutnya baru dimulai setelah yang sebelumnya sudah menggambar.
+        while antre and len(jalan) < batas[0] and all(time.time() - t > TUNGGU_MULAI for t in list(berjalan_sejak.values())):
             j = antre.pop(0)
             with kunci_data:
-                status[j["id"]].update(status="jalan", percobaan=status[j["id"]]["percobaan"] + 1)
+                berjalan_sejak[j["id"]] = time.time()
+                status[j["id"]].update(status="jalan", percobaan=status[j["id"]]["percobaan"] + 1, gelombang=gelombang[0])
             jalan[j["id"]] = t = threading.Thread(target=bungkus, args=(j,), daemon=True)
             t.start()
-        time.sleep(1)
+        time.sleep(JEDA)
         jalan = {i: t for i, t in jalan.items() if t.is_alive()}
         with kunci_data:
             simpan()

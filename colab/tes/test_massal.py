@@ -16,7 +16,7 @@ def keluar(pesan):
     os.remove(penanda); print(json.dumps({'tipe': 'galat', 'pesan': pesan}), flush=True); sys.exit(1)
 penanda = os.path.join(aktif, nama); open(penanda, 'w').close()
 serentak = len(os.listdir(aktif))
-open(os.path.join(folder, 'jejak'), 'a').write(f'mulai {nama} {serentak}\\\\n')
+open(os.path.join(folder, 'jejak'), 'a').write(f'mulai {nama} {serentak}\\n')
 batas = int(os.environ.get('TIRUAN_BATAS', '99'))
 time.sleep(0.05)
 if serentak > batas: keluar('Browser tidak merespons')
@@ -72,6 +72,19 @@ class Uji(unittest.TestCase):
         r = h["job"]["j0"]
         self.assertEqual((r["status"], r["percobaan"], r["riwayat"][0]["galat"]), ("selesai", 2, "gangguan acak"))
         self.assertIn("gangguan acak", (Path(h["folder"]) / "laporan.csv").read_text())
+
+    def test_F02_satu_galat_acak_tidak_membuat_serial(self):
+        h, d = batch("gagal-sekali", *["biasa"] * 7, paralel=4, env={"TIRUAN_DETIK": "0.2"})
+        self.assertTrue(all(r["status"] == "selesai" for r in h["job"].values()))
+        self.assertEqual(max(int(x.split()[2]) for x in (d / "jejak").read_text().splitlines()), 4)
+        self.assertFalse(json.loads((Path(h["folder"]) / "status.json").read_text())["serentak"])
+
+    def test_F02_galat_sumber_daya_turun_lalu_naik(self):
+        h, d = batch(*["biasa"] * 8, paralel=4, env={"TIRUAN_BATAS": "2", "TIRUAN_DETIK": "0.2"})
+        self.assertTrue(all(r["status"] == "selesai" for r in h["job"].values()), h["job"])
+        alasan = " ".join(json.loads((Path(h["folder"]) / "status.json").read_text())["serentak"])
+        self.assertIn("turun", alasan); self.assertIn("naik", alasan)
+        self.assertTrue(massal.sumber_daya("", -9) and not massal.sumber_daya("Kode error: memory", 1))
 
 
 if __name__ == "__main__":
