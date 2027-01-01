@@ -645,5 +645,74 @@ class Uji(unittest.TestCase):
             self.assertIn("paralel-default.json", z.namelist())
 
 
+    def test_job_berikutnya_mulai_sebelum_cek_video_job_sebelumnya_selesai(self):
+        proyek = Path(tempfile.mkdtemp())
+        hasil = Path(tempfile.mkdtemp())
+        for ident in ("a", "b"):
+            (proyek / f"{ident}.html").write_text("<html></html>", encoding="utf-8")
+        (proyek / "batch.json").write_text(json.dumps({
+            "nama_batch": "uji_pascaproses",
+            "job": [
+                {"id": "a", "file": "a.html", "res": "16x16", "fps": 1, "durasi": 1},
+                {"id": "b", "file": "b.html", "res": "16x16", "fps": 1, "durasi": 1},
+            ],
+        }), encoding="utf-8")
+
+        job_b_mulai = threading.Event()
+        cek_a_mulai = threading.Event()
+        cek_a_selesai = threading.Event()
+        thumb_a_mulai = threading.Event()
+        job_b_sebelum_cek_a_selesai = []
+
+        class ProsesPalsu:
+            def __init__(self, baris):
+                self.stdout = iter(baris)
+                self.returncode = 0
+
+            def wait(self):
+                return self.returncode
+
+        def popen_palsu(args, **kwargs):
+            sumber = Path(args[args.index("cli") + 1])
+            ident = sumber.stem
+            if ident == "b":
+                cek_a_sudah_mulai = cek_a_mulai.wait(timeout=6)
+                job_b_sebelum_cek_a_selesai.append(cek_a_sudah_mulai and not cek_a_selesai.is_set())
+                job_b_mulai.set()
+            folder = Path(args[args.index("--out") + 1])
+            video = folder / "hasil.mp4"
+            video.write_bytes(b"video-" + ident.encode())
+            return ProsesPalsu([
+                json.dumps({"tipe": "progres", "frame": 1}) + "\n",
+                json.dumps({"tipe": "selesai", "path": str(video)}) + "\n",
+            ])
+
+        def run_palsu(args, **kwargs):
+            if "--cek" in args:
+                video = Path(args[-1])
+                if video.name.startswith("a."):
+                    cek_a_mulai.set()
+                    job_b_mulai.wait(timeout=6)
+                    cek_a_selesai.set()
+                return SimpleNamespace(returncode=0, stdout="HASIL: lulus\n", stderr="")
+            if args and str(args[0]).lower() == "ffmpeg" and str(args[-1]).endswith("a.jpg"):
+                thumb_a_mulai.set()
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        with patch.object(massal, "jumlah_paralel", return_value=2):
+            with patch.object(massal.shutil, "which", return_value=None):
+                with patch.object(massal.subprocess, "Popen", side_effect=popen_palsu):
+                    with patch.object(massal.subprocess, "run", side_effect=run_palsu):
+                        hasil_render = massal.render_massal(
+                            proyek, hasil, paralel=2, biner="fake-renderer"
+                        )
+
+        self.assertTrue(job_b_mulai.is_set())
+        self.assertTrue(cek_a_mulai.is_set())
+        self.assertTrue(job_b_sebelum_cek_a_selesai and job_b_sebelum_cek_a_selesai[0])
+        self.assertEqual(hasil_render["job"]["a"]["status"], "selesai")
+        self.assertEqual(hasil_render["job"]["b"]["status"], "selesai")
+        self.assertTrue(thumb_a_mulai.is_set())
+
 if __name__ == "__main__":
     unittest.main()

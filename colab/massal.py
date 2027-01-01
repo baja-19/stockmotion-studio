@@ -1,5 +1,6 @@
 """Render Massal StockMotion (CB-07 s.d. CB-10). Dipakai oleh Render_Massal.ipynb."""
 import base64, csv, hashlib, html, json, os, re, shutil, subprocess, threading, time, urllib.request, zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 TAG = "v0.10.0"
@@ -315,7 +316,7 @@ def tampilan(s, gif=None):
         gambar = "<b>Selesai</b>"
     baris = "".join(
         f"<tr><td>{html.escape(i)}</td><td>{html.escape(str(r['status']))}</td><td>{r['frame']}/{r['total']}</td>"
-        f"<td>{html.escape(str(r.get('error') or r.get('galat_pertama', '')))[:240]}</td></tr>"
+        f"<td>{html.escape(str(r.get('error') or r.get('postproses_error') or r.get('galat_pertama', '')))[:240]}</td></tr>"
         for i, r in s["job"].items()
     )
     perubahan = "".join(
@@ -476,6 +477,48 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
     if lapor:
         lapor(ringkasan())
 
+    # Pemeriksaan media/thumbnail tidak memakai slot render. Maksimal dua pascaproses
+    # berjalan bersamaan agar FFmpeg/ffprobe tidak membanjiri CPU dan RAM.
+    post_pool = ThreadPoolExecutor(max_workers=min(2, max(1, J)))
+    post_futures = []
+    post_lock = threading.Lock()
+
+    def pasca_proses(j, r, video, awal):
+        cek = ""
+        kesalahan = []
+        try:
+            hasil_cek = subprocess.run(
+                [BIN, "cli", "--cek", str(video)], capture_output=True, text=True
+            )
+            cek = hasil_cek.stdout or ""
+            if hasil_cek.returncode != 0:
+                kesalahan.append(f"Pemeriksaan video keluar dengan kode {hasil_cek.returncode}")
+        except Exception as e:
+            kesalahan.append(f"Pemeriksaan video gagal: {e}")
+        try:
+            thumb = subprocess.run(
+                ["ffmpeg", "-y", "-v", "error", "-i", str(video), "-frames:v", "1",
+                 "-vf", "scale=320:-2", str(akar / "thumb" / f"{j['id']}.jpg")],
+                capture_output=True, text=True,
+            )
+            if thumb.returncode != 0:
+                kesalahan.append("Thumbnail gagal dibuat: " + (thumb.stderr or "").strip()[-240:])
+        except Exception as e:
+            kesalahan.append(f"Thumbnail gagal dibuat: {e}")
+        with kunci_data:
+            r.update(
+                cek=next((x.split(":", 1)[1].strip() for x in cek.splitlines()
+                          if x.startswith("HASIL:")), "?"),
+                alasan=alasan_cek(cek),
+                status="selesai",
+                detik=round(time.time() - awal, 1),
+                ukuran=video.stat().st_size if video.exists() else 0,
+            )
+            if kesalahan:
+                r["postproses_error"] = "; ".join(kesalahan)
+            else:
+                r.pop("postproses_error", None)
+
     def satu(j, progres_awal):
         r, i = status[j["id"]], j["id"]
         out, kerja = akar / "tmp" / i, akar / "tmp" / f"{i}-kerja-{r['kunci'][:8]}"
@@ -510,14 +553,16 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
         if p.returncode == 0 and path:
             video = akar / "video" / f"{i}.{EXT[j['format']]}"
             shutil.move(path, video)
-            cek = subprocess.run([BIN, "cli", "--cek", str(video)], capture_output=True, text=True).stdout
             with kunci_data:
-                r["cek"] = next((x.split(":", 1)[1].strip() for x in cek.splitlines() if x.startswith("HASIL:")), "?")
-                r["alasan"] = alasan_cek(cek)
-            subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-frames:v", "1", "-vf", "scale=320:-2", str(akar / "thumb" / f"{i}.jpg")])
-            with kunci_data:
-                r.update(status="selesai", frame=r["total"], detik=round(time.time() - awal, 1), ukuran=video.stat().st_size)
+                r.update(
+                    status="pasca_proses", frame=r["total"],
+                    render_detik=round(time.time() - awal, 1),
+                    ukuran=video.stat().st_size,
+                )
                 r.pop("error", None)
+            future = post_pool.submit(pasca_proses, j, r, video, awal)
+            with post_lock:
+                post_futures.append(future)
             shutil.rmtree(kerja, ignore_errors=True)
             return True
         r["error"] = (galat or (akar / "log" / f"{i}.err").read_text(errors="replace")[-300:] or f"keluar {p.returncode}").strip()
@@ -590,13 +635,29 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
             simpan()
         if lapor:
             lapor(ringkasan())
+    # Slot render sudah bebas; tunggu pemeriksaan/thumbnail terpisah sebelum laporan dan ZIP.
+    while True:
+        with post_lock:
+            pending_post = [f for f in post_futures if not f.done()]
+        if not pending_post:
+            break
+        time.sleep(1)
+        tulis_metrik()
+        with kunci_data:
+            simpan()
+        if lapor:
+            lapor(ringkasan())
+    for future in post_futures:
+        future.result()
+    post_pool.shutdown(wait=True)
     tulis_metrik(force=True)
     ringkasan_hambatan = analisis_hambatan(status)
     simpan()
     with open(akar / "laporan.csv", "w", newline="", encoding="utf-8") as f:
         kolom_laporan = [
             "id", "status", "detik", "total", "ukuran", "percobaan", "galat_pertama",
-            "riwayat_galat", "encoder", "renderer", "cek", "alasan", "error", "engine_detik",
+            "riwayat_galat", "encoder", "renderer", "cek", "alasan", "error",
+            "render_detik", "postproses_error", "engine_detik",
             "gambar_ms_per_frame", "tangkap_ms_per_frame", "transfer_ms_per_frame",
             "encode_ms_per_frame", "gambar_estimasi_detik", "tangkap_estimasi_detik",
             "transfer_estimasi_detik", "encode_estimasi_detik", "siapkan_detik",
