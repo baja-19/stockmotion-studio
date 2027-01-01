@@ -1,7 +1,7 @@
 # StockMotion di Google Colab
 
-Status: **tahap 1** dari [PRD Colab Render Massal](../docs/PRD-Colab-Massal.md). Yang ada baru uji render dengan GPU.
-Belum ada form unggah, antrean massal, gambar loading, atau simpan ke Drive.
+Status: uji render dengan GPU dan **Render Massal** (bagian bawah). Render Massal belum diukur di T4.
+Rencana lengkap: [PRD Colab Render Massal](../docs/PRD-Colab-Massal.md).
 
 ## Uji render dengan GPU
 
