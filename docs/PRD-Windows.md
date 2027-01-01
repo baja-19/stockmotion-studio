@@ -129,7 +129,7 @@ Sebelum itu, catatan rilis menulis "belum diuji di laptop".
 
 | Item | Status | Bukti dan batasan |
 |---|---|---|
-| W-01 | Sebagian | Uji otomatis di laptop Windows 11 untuk v0.9.7 tercatat di folder `hasil-uji/`. Render melalui GUI, jeda/batal, tutup-buka-lanjut, 20 render berurutan, RAM puncak, dan penilaian kenyamanan masih menunggu pemilik. |
+| W-01 | Sebagian | Uji otomatis laptop v0.9.7 tercatat di `hasil-uji/`. Pada artefak CI v0.9.8 (bukan rilis resmi), checksum ZIP cocok; `JALANKAN.bat` mengunduh FFmpeg/FFprobe, membuka jendela `StockMotion Studio 0.9.8`, `Responding=True`, dan WebView2 terhubung. Antrean tersimpan menampilkan satu pekerjaan lama yang dijeda/terputus dan tidak disentuh. `UJI-LAPTOP.bat`, render GUI, jeda/tutup/buka/lanjut, 20 render, RAM puncak, dan penilaian kenyamanan belum diuji pada build ini. Benchmark tambahan ditunda saat proses 4K60 lain masih memakai laptop agar hasil tidak tercampur. |
 | W-02 | Lulus tes otomatis | Tes unduhan 4/4 lulus di Windows PowerShell 5.1 dan runner Windows; pemutusan koneksi memakai server lokal, bukan internet sungguhan. Unduhan FFmpeg/FFprobe asli dan checksum runner lulus pada commit `04c7fcb`. |
 | W-03 | Lulus runner Windows | Render menghentikan tugas bila CDN, Google Fonts, atau fetch luar gagal dan melaporkan alamat. Tes CLI dan pratinjau Edge lulus pada commit `04c7fcb`; tes UI 30/30. |
 | W-04 | Lulus tes render Windows | Tes determinisme render 15/15 di laptop Windows; seed sama menghasilkan keluaran identik dan seed berbeda menghasilkan keluaran berbeda. |

@@ -6,8 +6,8 @@
 3. Klik dua kali **`JALANKAN.bat`**. Chrome atau Edge harus terpasang.
 4. Kode animasi harus berdiri sendiri: berkas dari internet (CDN) diblokir dan render dihentikan.
 
-Unduh ZIP dari halaman **Releases** di GitHub. `bin\StockMotion.exe` di ZIP itu dibuat di runner GitHub (Windows),
-**belum diuji di laptop**, dan tidak ditandatangani, jadi Windows SmartScreen bisa memberi peringatan.
+Unduh ZIP dari halaman **Releases** di GitHub. `bin\StockMotion.exe` dibuat di runner GitHub (Windows)
+dan tidak ditandatangani, jadi Windows SmartScreen bisa memberi peringatan. Peluncur dan jendela awal artefak CI v0.9.8 sudah diuji awal di laptop, tetapi checklist W-01 (render GUI, jeda/lanjut, UJI-LAPTOP, dan 20 render) belum lengkap. Jangan menyebutnya **lancar di Windows** sebelum checklist itu selesai.
 Untuk membuat sendiri dari kode sumber, clone repo lalu jalankan `BUILD-WINDOWS.bat` atau `BUILD-INSTALLER.bat` (tidak ada di ZIP).
 Perubahan tiap versi ada di `CHANGELOG.md`.
 
