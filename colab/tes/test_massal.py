@@ -1,4 +1,4 @@
-import csv, json, sys, tempfile, unittest, zipfile
+import csv, json, sys, tempfile, threading, unittest, zipfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -77,7 +77,7 @@ class Uji(unittest.TestCase):
         def popen_palsu(args, **kwargs):
             panggilan.append(args)
             if len(panggilan) == 1:
-                baris = [json.dumps({"tipe": "galat", "pesan": "Chrome gagal dimulai"}) + "\n"]
+                baris = [json.dumps({"tipe": "galat", "pesan": "Out of memory: GPU memory allocation failed"}) + "\n"]
                 return ProsesPalsu(baris, 1)
             folder = Path(args[args.index("--out") + 1])
             video = folder / "hasil.mp4"
@@ -99,15 +99,193 @@ class Uji(unittest.TestCase):
         job = status["job"]["a"]
         self.assertEqual(job["status"], "selesai")
         self.assertEqual(job["percobaan"], 2)
-        self.assertEqual(job["galat_pertama"], "Chrome gagal dimulai")
+        self.assertEqual(job["galat_pertama"], "Out of memory: GPU memory allocation failed")
         self.assertEqual(len(job["riwayat_galat"]), 1)
-        self.assertIn("Chrome gagal dimulai", status["perubahan_paralel"][0]["alasan"])
+        self.assertIn("Out of memory", status["perubahan_paralel"][0]["alasan"])
 
         with open(laporan_path, encoding="utf-8", newline="") as f:
             baris = next(csv.DictReader(f))
         self.assertEqual(baris["percobaan"], "2")
-        self.assertEqual(baris["galat_pertama"], "Chrome gagal dimulai")
-        self.assertIn("Chrome gagal dimulai", baris["riwayat_galat"])
+        self.assertEqual(baris["galat_pertama"], "Out of memory: GPU memory allocation failed")
+        self.assertIn("Out of memory", baris["riwayat_galat"])
+
+
+    def test_galat_sumber_daya_dikenali_secara_spesifik(self):
+        for pesan in (
+            "Out of memory: allocation failed",
+            "VK_ERROR_OUT_OF_DEVICE_MEMORY",
+            "Cannot allocate memory",
+            "No space left on device",
+            "too many open files",
+        ):
+            self.assertTrue(massal.galat_sumber_daya(pesan), pesan)
+        for pesan in (
+            "Connection reset by peer",
+            "Chrome gagal dimulai",
+            "Kode error: invalid HTML",
+            "Timeout saat memuat halaman",
+        ):
+            self.assertFalse(massal.galat_sumber_daya(pesan), pesan)
+
+    def test_galat_acak_tidak_menurunkan_paralelisme(self):
+        proyek = Path(tempfile.mkdtemp())
+        hasil = Path(tempfile.mkdtemp())
+        (proyek / "a.html").write_text("<html></html>", encoding="utf-8")
+        (proyek / "batch.json").write_text(json.dumps({
+            "nama_batch": "uji_galat_acak",
+            "job": [{"id": "a", "file": "a.html", "res": "16x16", "fps": 1, "durasi": 1}],
+        }), encoding="utf-8")
+
+        class ProsesPalsu:
+            def __init__(self, baris, kode):
+                self.stdout = iter(baris)
+                self.returncode = kode
+
+            def wait(self):
+                return self.returncode
+
+        panggilan = []
+
+        def popen_palsu(args, **kwargs):
+            panggilan.append(args)
+            if len(panggilan) == 1:
+                return ProsesPalsu([
+                    json.dumps({"tipe": "galat", "pesan": "Connection reset by peer"}) + "\n"
+                ], 1)
+            folder = Path(args[args.index("--out") + 1])
+            video = folder / "hasil.mp4"
+            video.write_bytes(b"video-simulasi")
+            return ProsesPalsu([
+                json.dumps({"tipe": "progres", "frame": 1}) + "\n",
+                json.dumps({"tipe": "selesai", "path": str(video)}) + "\n",
+            ], 0)
+
+        def run_palsu(args, **kwargs):
+            return SimpleNamespace(stdout="HASIL: lulus\n" if "--cek" in args else "")
+
+        with patch.object(massal.subprocess, "Popen", side_effect=popen_palsu):
+            with patch.object(massal.subprocess, "run", side_effect=run_palsu):
+                hasil_render = massal.render_massal(proyek, hasil, paralel=2, biner="fake-renderer")
+
+        status = json.loads((Path(hasil_render["folder"]) / "status.json").read_text(encoding="utf-8"))
+        self.assertEqual(status["job"]["a"]["status"], "selesai")
+        self.assertEqual(status["job"]["a"]["percobaan"], 2)
+        self.assertEqual(status["perubahan_paralel"], [])
+
+    def test_batas_paralel_pulih_setelah_dua_job_sukses(self):
+        proyek = Path(tempfile.mkdtemp())
+        hasil = Path(tempfile.mkdtemp())
+        for ident in ("a", "b"):
+            (proyek / f"{ident}.html").write_text("<html></html>", encoding="utf-8")
+        (proyek / "batch.json").write_text(json.dumps({
+            "nama_batch": "uji_pulih",
+            "job": [
+                {"id": "a", "file": "a.html", "res": "16x16", "fps": 1, "durasi": 1},
+                {"id": "b", "file": "b.html", "res": "16x16", "fps": 1, "durasi": 1},
+            ],
+        }), encoding="utf-8")
+
+        class ProsesPalsu:
+            def __init__(self, baris, kode):
+                self.stdout = iter(baris)
+                self.returncode = kode
+
+            def wait(self):
+                return self.returncode
+
+        panggilan = []
+
+        def popen_palsu(args, **kwargs):
+            panggilan.append(args)
+            if len(panggilan) == 1:
+                return ProsesPalsu([
+                    json.dumps({"tipe": "galat", "pesan": "Out of memory in GPU allocation"}) + "\n"
+                ], 1)
+            folder = Path(args[args.index("--out") + 1])
+            video = folder / "hasil.mp4"
+            video.write_bytes(b"video-simulasi")
+            return ProsesPalsu([
+                json.dumps({"tipe": "progres", "frame": 1}) + "\n",
+                json.dumps({"tipe": "selesai", "path": str(video)}) + "\n",
+            ], 0)
+
+        def run_palsu(args, **kwargs):
+            return SimpleNamespace(stdout="HASIL: lulus\n" if "--cek" in args else "")
+
+        with patch.object(massal.subprocess, "Popen", side_effect=popen_palsu):
+            with patch.object(massal.subprocess, "run", side_effect=run_palsu):
+                hasil_render = massal.render_massal(proyek, hasil, paralel=2, biner="fake-renderer")
+
+        status = json.loads((Path(hasil_render["folder"]) / "status.json").read_text(encoding="utf-8"))
+        perubahan = status["perubahan_paralel"]
+        self.assertEqual([(e["dari"], e["ke"]) for e in perubahan], [(2, 1), (1, 2)])
+        self.assertIn("Dua job sukses berturut-turut", perubahan[-1]["alasan"])
+
+    def test_job_berikutnya_dimulai_setelah_progres_awal(self):
+        proyek = Path(tempfile.mkdtemp())
+        hasil = Path(tempfile.mkdtemp())
+        for ident in ("a", "b"):
+            (proyek / f"{ident}.html").write_text("<html></html>", encoding="utf-8")
+        (proyek / "batch.json").write_text(json.dumps({
+            "nama_batch": "uji_bertahap",
+            "job": [
+                {"id": "a", "file": "a.html", "res": "16x16", "fps": 1, "durasi": 1},
+                {"id": "b", "file": "b.html", "res": "16x16", "fps": 1, "durasi": 1},
+            ],
+        }), encoding="utf-8")
+
+        job_b_mulai = threading.Event()
+        job_a_selesai = threading.Event()
+        job_b_dibuka_sebelum_a_selesai = []
+
+        class ProsesPalsu:
+            def __init__(self, baris, ident):
+                self.stdout = iter(baris)
+                self.returncode = 0
+                self.ident = ident
+
+            def wait(self):
+                if self.ident == "a":
+                    job_a_selesai.set()
+                return self.returncode
+
+        def progress():
+            return json.dumps({"tipe": "progres", "frame": 1}) + "\n"
+
+        def popen_palsu(args, **kwargs):
+            sumber = Path(args[args.index("cli") + 1])
+            ident = sumber.stem
+            folder = Path(args[args.index("--out") + 1])
+            video = folder / "hasil.mp4"
+            video.write_bytes(b"video-simulasi")
+            selesai = json.dumps({"tipe": "selesai", "path": str(video)}) + "\n"
+
+            if ident == "a":
+                def baris_a():
+                    yield progress()
+                    # Iterator menunggu job B. Scheduler hanya bisa membukanya
+                    # sesudah baris progres A selesai diproses.
+                    if not job_b_mulai.wait(timeout=8):
+                        raise AssertionError("Job B tidak dimulai setelah progres job A")
+                    yield selesai
+                return ProsesPalsu(baris_a(), "a")
+
+            job_b_dibuka_sebelum_a_selesai.append(not job_a_selesai.is_set())
+            job_b_mulai.set()
+            return ProsesPalsu(iter([progress(), selesai]), "b")
+
+        def run_palsu(args, **kwargs):
+            return SimpleNamespace(stdout="HASIL: lulus\n" if "--cek" in args else "")
+
+        with patch.object(massal.subprocess, "Popen", side_effect=popen_palsu):
+            with patch.object(massal.subprocess, "run", side_effect=run_palsu):
+                hasil_render = massal.render_massal(proyek, hasil, paralel=2, biner="fake-renderer")
+
+        status = json.loads((Path(hasil_render["folder"]) / "status.json").read_text(encoding="utf-8"))
+        self.assertTrue(job_b_dibuka_sebelum_a_selesai)
+        self.assertTrue(job_b_dibuka_sebelum_a_selesai[0])
+        self.assertEqual(status["job"]["a"]["status"], "selesai")
+        self.assertEqual(status["job"]["b"]["status"], "selesai")
 
 
 if __name__ == "__main__":

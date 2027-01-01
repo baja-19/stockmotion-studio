@@ -21,6 +21,19 @@ def catat_galat(r, percobaan, pesan):
         r["galat_pertama"] = pesan
 
 
+def galat_sumber_daya(pesan):
+    """Kenali galat kapasitas; galat acak atau kode animasi tidak menurunkan paralelisme."""
+    teks = str(pesan or "").lower().replace("_", " ")
+    penanda = (
+        "out of memory", "out-of-memory", "outofmemory", "memory error", "memoryerror",
+        "cannot allocate memory", "failed to allocate", "allocation failed",
+        "insufficient memory", "not enough memory", "resource exhausted",
+        "out of device memory", "out of host memory", "insufficient resources",
+        "gpu memory", "vram", "cuda out of memory", "no space left on device",
+        "too many open files", "cannot create new thread", "killed process",
+    )
+    return any(x in teks for x in penanda) or bool(re.search(r"\boom\b", teks))
+
 
 def ekstrak(zip_path, tujuan):
     """Buka ZIP; tolak path yang keluar folder dan isi lebih dari 500 MB."""
@@ -190,7 +203,7 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
                         perubahan_paralel=[dict(e) for e in perubahan_paralel],
                         job={i: dict(r) for i, r in status.items()})
 
-    def satu(j):
+    def satu(j, progres_awal):
         r, i = status[j["id"]], j["id"]
         out, kerja = akar / "tmp" / i, akar / "tmp" / f"{i}-kerja-{r['kunci'][:8]}"
         out.mkdir(exist_ok=True)
@@ -209,6 +222,7 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
                             r.update(encoder=d["encoder"], renderer=d["renderer"])
                         elif d["tipe"] == "progres":
                             r["frame"] = d["frame"]
+                            progres_awal.set()
                         elif d["tipe"] == "selesai":
                             path = d["path"]
                         elif d["tipe"] == "galat":
@@ -231,18 +245,34 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
         return False
 
     jalan = {}
-    def bungkus(j):
+    sukses_beruntun = [0]
+
+    def bungkus(j, progres_awal):
         try:
-            ok = satu(j)
+            ok = satu(j, progres_awal)
         except Exception as e:  # satu job rusak tidak boleh menghentikan batch
             ok, status[j["id"]]["error"] = False, str(e)
         with kunci_data:
             r = status[j["id"]]
-            if not ok:
+            if ok:
+                sukses_beruntun[0] += 1
+                if sukses_beruntun[0] >= 2 and batas[0] < J:
+                    sebelum = batas[0]
+                    batas[0] += 1
+                    perubahan_paralel.append({
+                        "waktu": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                        "job": j["id"],
+                        "percobaan": r["percobaan"],
+                        "dari": sebelum,
+                        "ke": batas[0],
+                        "alasan": "Dua job sukses berturut-turut; kapasitas dinaikkan satu tingkat.",
+                    })
+                    sukses_beruntun[0] = 0
+            else:
+                sukses_beruntun[0] = 0
                 pesan = str(r.get("error") or "Render gagal tanpa pesan galat")
                 catat_galat(r, r["percobaan"], pesan)
-                # Kode animasi yang error akan error lagi: tidak diulang.
-                if r["percobaan"] <= 2 and not pesan.startswith("Kode error"):
+                if galat_sumber_daya(pesan):
                     sebelum = batas[0]
                     batas[0] = max(1, batas[0] - 1)
                     if batas[0] != sebelum:
@@ -252,22 +282,30 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
                             "percobaan": r["percobaan"],
                             "dari": sebelum,
                             "ke": batas[0],
-                            "alasan": f"Job {j['id']} gagal pada percobaan {r['percobaan']}: {pesan}",
+                            "alasan": f"Galat sumber daya terdeteksi pada job {j['id']}: {pesan}",
                         })
+                # Kode animasi yang error tidak diulang; galat lain dicoba ulang maksimal dua kali.
+                if r["percobaan"] <= 2 and not pesan.startswith("Kode error"):
                     r.update(status="antre", frame=0)
                     antre.append(j)
                 else:
                     r["status"] = "gagal"
+        # Bila job gagal sebelum mengirim progres, job berikutnya tetap boleh dimulai.
+        progres_awal.set()
 
+    gate_terakhir = None
     while antre or jalan:
-        while antre and len(jalan) < batas[0]:
+        while antre and len(jalan) < batas[0] and (gate_terakhir is None or gate_terakhir.is_set()):
             j = antre.pop(0)
             with kunci_data:
                 status[j["id"]].update(status="jalan", percobaan=status[j["id"]]["percobaan"] + 1)
-            jalan[j["id"]] = t = threading.Thread(target=bungkus, args=(j,), daemon=True)
+            progres_awal = threading.Event()
+            t = threading.Thread(target=bungkus, args=(j, progres_awal), daemon=True)
+            jalan[j["id"]] = (t, progres_awal)
+            gate_terakhir = progres_awal
             t.start()
         time.sleep(1)
-        jalan = {i: t for i, t in jalan.items() if t.is_alive()}
+        jalan = {i: (t, e) for i, (t, e) in jalan.items() if t.is_alive()}
         with kunci_data:
             simpan()
         if lapor:
