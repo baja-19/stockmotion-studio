@@ -358,6 +358,17 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
         (akar / d).mkdir(parents=True, exist_ok=True)
         if drive_akar:
             (drive_akar / d).mkdir(parents=True, exist_ok=True)
+    if drive_akar:
+        # Runtime baru memulihkan status dan video dari Drive sebelum memutuskan job yang dilewati.
+        status_drive = drive_akar / "status.json"
+        status_lokal = akar / "status.json"
+        if not status_lokal.exists() and status_drive.exists():
+            shutil.copy2(status_drive, status_lokal)
+        folder_video_drive = drive_akar / "video"
+        for video_drive in folder_video_drive.glob("*"):
+            video_lokal = akar / "video" / video_drive.name
+            if video_drive.is_file() and not video_lokal.exists():
+                shutil.copy2(video_drive, video_lokal)
     if prefix:  # pengguna biasa harus bisa menulis hasil
         subprocess.run(["chown", "-R", "sm:sm", str(akar), str(proyek)], check=True)
     try:
@@ -391,6 +402,10 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
     kapasitas_otomatis = jumlah_paralel(max(1, len(antre)))
     fingerprint = fingerprint_batch(proyek, jobs, penanda)
     config_default = Path(hasil).resolve() / nama / "paralel-default.json"
+    if drive_akar and not config_default.exists():
+        config_drive = drive_akar / "paralel-default.json"
+        if config_drive.exists():
+            shutil.copy2(config_drive, config_default)
     config_benchmark = {}
     if paralel == 0 and config_default.exists():
         try:
@@ -464,7 +479,13 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
         ), indent=1)
         (akar / "status.tmp").write_text(isi_status, encoding="utf-8")
         os.replace(akar / "status.tmp", akar / "status.json")
-
+        if drive_akar:
+            try:
+                (drive_akar / "status.tmp").write_text(isi_status, encoding="utf-8")
+                os.replace(drive_akar / "status.tmp", drive_akar / "status.json")
+                (akar / "drive-sync-error.txt").unlink(missing_ok=True)
+            except Exception as e:
+                (akar / "drive-sync-error.txt").write_text(str(e), encoding="utf-8")
 
     def ringkasan(akhir=False):
         with kunci_data:

@@ -717,7 +717,7 @@ class Uji(unittest.TestCase):
         self.assertEqual(hasil_render["job"]["b"]["status"], "selesai")
         self.assertTrue(thumb_a_mulai.is_set())
 
-    def test_drive_menyalin_video_ke_drive(self):
+    def test_drive_menyalin_video_status_dan_resume_runtime_baru(self):
         proyek = Path(tempfile.mkdtemp())
         hasil_lokal_1 = Path(tempfile.mkdtemp())
         hasil_lokal_2 = Path(tempfile.mkdtemp())
@@ -758,8 +758,24 @@ class Uji(unittest.TestCase):
 
         drive_batch = drive_dir / "uji_drive_resume"
         video_drive = drive_batch / "video" / "a.mp4"
+        status_drive = drive_batch / "status.json"
+        self.assertTrue(video_drive.exists())
+        self.assertTrue(status_drive.exists())
+        isi_status_drive = json.loads(status_drive.read_text(encoding="utf-8"))
+        self.assertEqual(isi_status_drive["job"]["a"]["status"], "selesai")
         self.assertEqual(hasil_pertama["drive_folder"], str(drive_batch))
-        self.assertEqual(video_drive.read_bytes(), b"video-drive-test")
+
+        with patch.object(massal, "jumlah_paralel", return_value=1):
+            with patch.object(massal.shutil, "which", return_value=None):
+                with patch.object(massal.subprocess, "Popen", side_effect=AssertionError("Render tidak boleh diulang")):
+                    hasil_lanjut = massal.render_massal(
+                        proyek, hasil_lokal_2, paralel=0, biner="fake-renderer",
+                        drive_dir=drive_dir,
+                    )
+
+        self.assertEqual(hasil_lanjut["job"]["a"]["status"], "selesai")
+        self.assertTrue((Path(hasil_lanjut["folder"]) / "video" / "a.mp4").exists())
+        self.assertEqual(hasil_lanjut["job"]["a"]["percobaan"], 1)
 
 
 if __name__ == "__main__":
