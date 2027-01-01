@@ -126,6 +126,17 @@ class Uji(unittest.TestCase):
         self.assertFalse((d / "jejak").exists())
         self.assertTrue((Path(h["folder"]) / "video" / "j1.mp4").exists())
 
+    def test_S01_otomatis_naik_dari_satu(self):
+        h, d = batch(*["biasa"] * 8, env={"TIRUAN_DETIK": "0.15"})
+        self.assertEqual(int((d / "jejak").read_text().split()[2]), 1)
+        self.assertTrue(all(r["status"] == "selesai" for r in h["job"].values()))
+        self.assertIn("naik 1 ke 2", " ".join(h["serentak"]))
+
+    def test_S01_ukur_paralel(self):
+        h, d = batch("biasa", "biasa")
+        t = massal.ukur_paralel(d / "proyek", d / "u", {"TIRUAN_DIR": str(d)}, daftar=(1, 2), biner=str(d / "tiruan"))
+        self.assertEqual([(x["paralel"], x["puncak"], x["gagal"]) for x in t], [(1, 1, 0), (2, 2, 0)])
+
 
 if __name__ == "__main__":
     unittest.main()

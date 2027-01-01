@@ -23,7 +23,7 @@ def ekstrak(zip_path, tujuan):
     return akar
 
 
-def muat(proyek):
+def muat(proyek, timpa=None):
     """Baca batch.json, batch.csv, atau semua motion/*.html. Semua kesalahan dilaporkan sekaligus."""
     p = Path(proyek).resolve()
     nama, dasar = "batch", {}
@@ -41,7 +41,7 @@ def muat(proyek):
     if not 1 <= len(mentah) <= 100:
         salah.append(f"Jumlah job harus 1 sampai 100, ada {len(mentah)}")
     for n, m in enumerate(mentah, 1):
-        j = {**BAWAAN, **dasar, **m}
+        j = {**BAWAAN, **dasar, **m, **{k: v for k, v in (timpa or {}).items() if v not in ("", None, 0)}}
         i, berkas = str(j.get("id", "")), str(j.get("file", ""))
         di = f"job {n} ({i or '?'})"
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,26}", i):
@@ -171,12 +171,12 @@ def argumen(job, berkas, out, kerja, thread, sendiri):
     return a + (["--supersample"] if job["supersample"] else [])
 
 
-def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, penanda="", biner=None, drive=None):
+def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, penanda="", biner=None, drive=None, timpa=None):
     """Render semua job. Job selesai dengan kunci sama dilewati. Mengembalikan isi status.json."""
     global BIN
     BIN = biner or BIN
     proyek = Path(proyek).resolve()
-    nama, jobs = muat(proyek)
+    nama, jobs = muat(proyek, timpa)
     akar = Path(hasil).resolve() / nama
     for d in ("video", "thumb", "log", "tmp"):
         (akar / d).mkdir(parents=True, exist_ok=True)
@@ -205,9 +205,12 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
         status[j["id"]] = r if jadi else dict(status="antre", kunci=k, percobaan=0, frame=0, total=total)
     antre = sorted((j for j in jobs if status[j["id"]]["status"] != "selesai"), key=lambda j: (j["prioritas"], -j["durasi"] * j["fps"] * eval_luas(j)))
     J = paralel or jumlah_paralel(max(1, len(antre)))
+    # Otomatis (paralel=0): mulai dari 1, naik selama total piksel per detik bertambah lebih dari 5%.
+    luas = {j["id"]: eval_luas(j) for j in jobs}
+    tingkat = dict(sejak=time.time(), kerja=0.0, sukses=0, sebelum=None, plafon=J, puncak=0)
     # gelombang: naik tiap batas berubah, agar banyak kegagalan serempak hanya menurunkan satu tingkat.
     gelombang, sukses, berjalan_sejak = [0], [0], {}
-    batas, mulai, dilewati = [J], time.time(), sum(r["frame"] for r in status.values())
+    batas, mulai, dilewati = [J if paralel else 1], time.time(), sum(r["frame"] for r in status.values())
     kunci_data = threading.Lock()
     alasan_serentak = []
 
@@ -241,6 +244,31 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
             with kunci_data:
                 simpan()
             salin(akar / "status.json", tujuan_drive / "status.json")
+
+    def kerja_total():
+        return sum(r["frame"] * luas[i] for i, r in status.items())
+
+    def ubah(baru, sebab):
+        catat(f"{'naik' if baru > batas[0] else 'turun'} {batas[0]} ke {baru}: {sebab}")
+        batas[0] = baru
+        gelombang[0] += 1
+        sukses[0] = 0
+        tingkat.update(sejak=time.time(), kerja=kerja_total(), sukses=0)
+
+    def atur_otomatis():
+        tingkat["sukses"] += 1
+        if tingkat["sukses"] < 2:
+            return
+        laju = (kerja_total() - tingkat["kerja"]) / max(1e-6, time.time() - tingkat["sejak"])
+        sebelum = tingkat["sebelum"]
+        if sebelum and batas[0] > sebelum[0] and laju <= sebelum[1] * 1.05:
+            tingkat["plafon"] = sebelum[0]
+            ubah(sebelum[0], f"total tidak bertambah 5% ({laju / 1e6:.0f} vs {sebelum[1] / 1e6:.0f} megapiksel/detik)")
+        elif batas[0] < tingkat["plafon"]:
+            tingkat["sebelum"] = (batas[0], laju)
+            ubah(batas[0] + 1, f"mencoba; sekarang {laju / 1e6:.0f} megapiksel/detik")
+        else:
+            tingkat["sukses"] = 0
 
     def selesaikan(j, path, kerja):
         r, i = status[j["id"]], j["id"]
@@ -315,21 +343,20 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
         with kunci_data:
             r = status[j["id"]]
             berjalan_sejak.pop(j["id"], None)
-            if ok:
+            if ok and not paralel:
+                atur_otomatis()
+            elif ok:
                 sukses[0] += 1
                 if sukses[0] >= 2 and batas[0] < J:
-                    catat(f"naik {batas[0]} ke {batas[0] + 1}: 2 job berhasil berturut-turut")
-                    batas[0], sukses[0] = batas[0] + 1, 0
-                    gelombang[0] += 1
+                    ubah(batas[0] + 1, "2 job berhasil berturut-turut")
             if not ok:
                 r.setdefault("riwayat", []).append(dict(percobaan=r["percobaan"], serentak=batas[0], galat=r["error"][:300]))
                 # Kode animasi yang error akan error lagi: tidak diulang.
                 berat = sumber_daya(r["error"], r.get("kode"))
                 sukses[0] = 0
                 if berat and batas[0] > 1 and r.get("gelombang") == gelombang[0]:
-                    catat(f"turun {batas[0]} ke {batas[0] - 1}: {j['id']} gagal karena sumber daya: {r['error'][:100]}")
-                    batas[0] -= 1
-                    gelombang[0] += 1
+                    ubah(batas[0] - 1, f"{j['id']} gagal karena sumber daya: {r['error'][:100]}")
+                    tingkat["sebelum"] = None
                 # Kegagalan karena keramaian diberi kesempatan lebih banyak.
                 if r["percobaan"] <= (4 if berat and J > 1 else 2) and not r["error"].startswith("Kode "):
                     r.update(status="antre", frame=0)
@@ -344,6 +371,7 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
             with kunci_data:
                 berjalan_sejak[j["id"]] = time.time()
                 status[j["id"]].update(status="jalan", percobaan=status[j["id"]]["percobaan"] + 1, gelombang=gelombang[0])
+            tingkat["puncak"] = max(tingkat["puncak"], len(jalan) + 1)
             jalan[j["id"]] = t = threading.Thread(target=bungkus, args=(j,), daemon=True)
             t.start()
         time.sleep(JEDA)
@@ -377,12 +405,33 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
         print("PERINGATAN: laporan gagal disalin ke Drive:", e)
     if lapor:
         lapor(ringkasan(True))
-    return dict(nama_batch=nama, job=status, folder=str(akar), detik=time.time() - mulai, hambatan=hambatan, serentak=alasan_serentak)
+    return dict(nama_batch=nama, job=status, folder=str(akar), detik=time.time() - mulai, hambatan=hambatan, serentak=alasan_serentak, puncak=tingkat["puncak"])
 
 
 def eval_luas(j):
     w, h = str(j["res"]).split("x")
     return int(w) * int(h)
+
+
+def ukur_paralel(proyek, hasil, env=None, prefix=(), daftar=(1, 2, 3, 5, 10), durasi=5, penanda="", biner=None):
+    """S-01: render batch yang sama dengan beberapa nilai PARALEL. Durasi dipendekkan agar pengukuran singkat."""
+    tabel = []
+    for n in daftar:
+        h = render_massal(proyek, Path(hasil) / f"ukur-{n}-{int(time.time())}", env, prefix, n, None, penanda, biner, timpa={"durasi": durasi})
+        frame = sum(r["frame"] for r in h["job"].values() if r["status"] == "selesai")
+        tabel.append(dict(paralel=n, puncak=h["puncak"], detik=round(h["detik"], 1), fps=round(frame / h["detik"], 2),
+                          gagal=sum(r["status"] == "gagal" for r in h["job"].values()),
+                          diulang=sum(len(r.get("riwayat", [])) for r in h["job"].values())))
+        print("| PARALEL {paralel} | serentak tercapai {puncak} | {detik} dtk | {fps} fps | gagal {gagal} | diulang {diulang} |".format(**tabel[-1]))
+    return tabel
+
+
+def ukur_nvenc(detik=5):
+    """G-01: fps encoder NVENC 4K dengan sumber sintetis (perkiraan kasar, tanpa Chrome). None = tidak ada NVENC."""
+    mulai = time.time()
+    r = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color=c=gray:s=3840x2160:r=60:d={detik}", "-pix_fmt", "yuv420p",
+                        "-c:v", "h264_nvenc", "-f", "null", "-"], capture_output=True)
+    return None if r.returncode else round(60 * detik / (time.time() - mulai), 1)
 
 
 def siapkan():
