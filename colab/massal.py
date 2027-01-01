@@ -327,9 +327,12 @@ def tampilan(s, gif=None):
                if perubahan else "")
     peringatan = s.get("peringatan_paralel")
     peringatan_html = (f'<p><strong>Peringatan:</strong> {html.escape(str(peringatan))}</p>' if peringatan else "")
+    pilihan = ""
+    if s.get("paralel_terpilih") is not None:
+        pilihan = f' | Pilihan {s["paralel_terpilih"]} ({html.escape(str(s.get("sumber_paralel", "otomatis")))})'
     sisa = "menghitung..." if s["sisa"] is None else waktu(s["sisa"])
     return (f'<style>@keyframes p{{to{{transform:rotate(360deg)}}}}</style>{gambar}<h3>{html.escape(s["nama"])}: {s["persen"]:.0f}%</h3>'
-            f'{peringatan_html}<progress value="{s["persen"]}" max="100" style="width:100%"></progress><p>Berjalan {waktu(s["lama"])} | Sisa sekitar {sisa} | {s["paralel"]} job serentak</p>'
+            f'{peringatan_html}<progress value="{s["persen"]}" max="100" style="width:100%"></progress><p>Berjalan {waktu(s["lama"])} | Sisa sekitar {sisa} | {s["paralel"]} job serentak{pilihan}</p>'
             f'<table><tr><th>Job</th><th>Status</th><th>Frame</th><th>Catatan / galat pertama</th></tr>{baris}</table>{riwayat}')
 
 
@@ -382,12 +385,29 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
     if paralel < 0:
         raise ValueError("PARALEL harus 0 (otomatis) atau bilangan positif")
     kapasitas_otomatis = jumlah_paralel(max(1, len(antre)))
-    J = paralel if paralel > 0 else kapasitas_otomatis
+    fingerprint = fingerprint_batch(proyek, jobs, penanda)
+    config_default = Path(hasil).resolve() / nama / "paralel-default.json"
+    config_benchmark = {}
+    if paralel == 0 and config_default.exists():
+        try:
+            config_benchmark = json.loads(config_default.read_text(encoding="utf-8"))
+            if config_benchmark.get("fingerprint_batch") != fingerprint:
+                config_benchmark = {}
+        except (OSError, ValueError, TypeError):
+            config_benchmark = {}
+    if paralel > 0:
+        J, sumber_paralel = paralel, "manual"
+    elif config_benchmark.get("paralel_default"):
+        J, sumber_paralel = int(config_benchmark["paralel_default"]), "benchmark"
+    else:
+        J, sumber_paralel = kapasitas_otomatis, "otomatis"
+    if J < 1:
+        raise ValueError("PARALEL terpilih harus minimal 1")
     peringatan_paralel = ""
-    if paralel > kapasitas_otomatis:
+    if J > kapasitas_otomatis:
         peringatan_paralel = (
-            f"PARALEL manual {paralel} melebihi kapasitas terdeteksi {kapasitas_otomatis}. "
-            "Render tetap memakai angka manual yang Anda pilih; pantau RAM/VRAM dan stabilitas."
+            f"PARALEL {sumber_paralel} {J} melebihi kapasitas terdeteksi {kapasitas_otomatis}. "
+            "Pilihan tidak diturunkan diam-diam; pantau RAM/VRAM dan stabilitas."
         )
     batas, mulai, dilewati = [J], time.time(), sum(r["frame"] for r in status.values())
     kunci_data = threading.Lock()
@@ -431,7 +451,9 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
         (akar / "status.tmp").write_text(json.dumps(dict(
             nama_batch=nama, versi_app=TAG, perubahan_paralel=perubahan_paralel,
             kapasitas_otomatis=kapasitas_otomatis, paralel_manual=paralel,
-            peringatan_paralel=peringatan_paralel, analisis_hambatan=ringkasan_hambatan,
+            paralel_terpilih=J, sumber_paralel=sumber_paralel,
+            fingerprint_batch=fingerprint, peringatan_paralel=peringatan_paralel,
+            analisis_hambatan=ringkasan_hambatan,
             metrik_csv=str(metrik_path), job=status
         ), indent=1))
         os.replace(akar / "status.tmp", akar / "status.json")
@@ -444,6 +466,7 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
             sisa = (total - beres) / (baru / lewat) if baru > 0 else None
             return dict(nama=nama, persen=100 * beres / total, lama=lewat, sisa=0 if akhir else sisa, paralel=batas[0], akhir=akhir,
                         kapasitas_otomatis=kapasitas_otomatis, paralel_manual=paralel,
+                        paralel_terpilih=J, sumber_paralel=sumber_paralel,
                         peringatan_paralel=peringatan_paralel,
                         analisis_hambatan=ringkasan_hambatan, metrik_csv=str(metrik_path),
                         perubahan_paralel=[dict(e) for e in perubahan_paralel],
@@ -583,17 +606,151 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
         w.writeheader()
         w.writerows({"id": i, **r, "galat_pertama": r.get("galat_pertama", ""),
                      "riwayat_galat": json.dumps(r.get("riwayat_galat", []), ensure_ascii=False)} for i, r in status.items())
+    tambahan_laporan = [
+        f for f in (akar / "benchmark-paralel.csv", akar / "paralel-default.json") if f.exists()
+    ]
     with zipfile.ZipFile(akar / f"hasil-{nama}.zip", "w") as z:
-        for f in [akar / "laporan.csv", metrik_path, *akar.glob("video/*"), *akar.glob("thumb/*")]:
+        for f in [akar / "laporan.csv", metrik_path, *tambahan_laporan,
+                  *akar.glob("video/*"), *akar.glob("thumb/*")]:
             z.write(f, f.relative_to(akar))
     if lapor:
         lapor(ringkasan(True))
-    return dict(nama_batch=nama, job=status, perubahan_paralel=perubahan_paralel, kapasitas_otomatis=kapasitas_otomatis, paralel_manual=paralel, peringatan_paralel=peringatan_paralel, analisis_hambatan=ringkasan_hambatan, metrik_csv=str(metrik_path), folder=str(akar), detik=time.time() - mulai)
+    return dict(nama_batch=nama, job=status, perubahan_paralel=perubahan_paralel, kapasitas_otomatis=kapasitas_otomatis, paralel_manual=paralel, paralel_terpilih=J, sumber_paralel=sumber_paralel, peringatan_paralel=peringatan_paralel, analisis_hambatan=ringkasan_hambatan, metrik_csv=str(metrik_path), folder=str(akar), detik=time.time() - mulai)
 
 
 def eval_luas(j):
     w, h = str(j["res"]).split("x")
     return int(w) * int(h)
+
+
+def fingerprint_batch(proyek, jobs, penanda):
+    jejak = [kunci(proyek, j, penanda) for j in jobs]
+    return hashlib.sha256(json.dumps(jejak, separators=(",", ":")).encode()).hexdigest()
+
+
+def uji_paralel(proyek, hasil, env=None, prefix=(), nilai=(1, 2, 3, 5, 10),
+                lapor=None, penanda="", biner=None):
+    """Benchmark batch identik pada beberapa tingkat paralel; simpan pilihan tercepat."""
+    proyek = Path(proyek).resolve()
+    nama, jobs = muat(proyek)
+    kandidat = []
+    for n in nilai:
+        if int(n) < 1:
+            raise ValueError("Setiap nilai benchmark paralel harus minimal 1")
+        if int(n) not in kandidat:
+            kandidat.append(int(n))
+    if not kandidat:
+        raise ValueError("Daftar tingkat paralel benchmark kosong")
+
+    fingerprint = fingerprint_batch(proyek, jobs, penanda)
+    waktu_id = time.strftime("%Y%m%d-%H%M%S", time.gmtime()) + f"-{time.time_ns() % 1_000_000_000:09d}"
+    folder_benchmark = Path(hasil).resolve() / "_benchmark_paralel" / nama / waktu_id
+    folder_benchmark.mkdir(parents=True, exist_ok=True)
+    baris_laporan = []
+    for n in kandidat:
+        if lapor:
+            lapor({"status": "berjalan", "paralel": n, "selesai": len(baris_laporan),
+                   "total": len(kandidat), "pesan": f"Menguji PARALEL={n}"})
+        hasil_run = render_massal(
+            proyek, folder_benchmark / f"p{n}", env, prefix,
+            paralel=n, lapor=None, penanda=penanda, biner=biner,
+        )
+        daftar_job = list(hasil_run["job"].values())
+        total_frame = sum(int(j.get("total", 0)) for j in daftar_job)
+        sukses = sum(1 for j in daftar_job if j.get("status") == "selesai")
+        gagal = sum(1 for j in daftar_job if j.get("status") == "gagal")
+        detik = float(hasil_run.get("detik") or 0)
+        lengkap = sukses == len(jobs) and gagal == 0 and detik > 0
+        fps_total = total_frame / detik if lengkap else 0.0
+        metrik_file = Path(hasil_run["metrik_csv"])
+        batas_tertinggi, job_aktif_maks = 0, 0
+        if metrik_file.exists():
+            with open(metrik_file, encoding="utf-8", newline="") as f:
+                for m in csv.DictReader(f):
+                    try:
+                        batas_tertinggi = max(batas_tertinggi, int(float(m["batas_paralel"])))
+                    except (KeyError, TypeError, ValueError):
+                        pass
+                    try:
+                        job_aktif_maks = max(job_aktif_maks, int(float(m["job_aktif"])))
+                    except (KeyError, TypeError, ValueError):
+                        pass
+        # Simpan status, log, metrik, dan laporan; hapus video benchmark sementara agar
+        # lima pengukuran tidak memenuhi Drive dengan lima salinan hasil render.
+        folder_run = Path(hasil_run["folder"])
+        for nama_folder in ("video", "thumb", "tmp"):
+            shutil.rmtree(folder_run / nama_folder, ignore_errors=True)
+        for zip_hasil in folder_run.glob("hasil-*.zip"):
+            zip_hasil.unlink(missing_ok=True)
+        baris_laporan.append({
+            "paralel_diminta": n,
+            "batas_paralel_tertinggi": batas_tertinggi,
+            "job_aktif_maks_terukur": job_aktif_maks,
+            "waktu_total_detik": round(detik, 3),
+            "total_frame": total_frame,
+            "fps_total": round(fps_total, 3) if lengkap else "",
+            "job_sukses": sukses,
+            "job_gagal": gagal,
+            "status": "lengkap" if lengkap else "tidak_lengkap",
+        })
+        if lapor:
+            lapor({"status": "berjalan", "paralel": n, "selesai": len(baris_laporan),
+                   "total": len(kandidat), "hasil": dict(baris_laporan[-1])})
+
+    valid = [r for r in baris_laporan if r["status"] == "lengkap"]
+    if not valid:
+        raise RuntimeError("Benchmark tidak menghasilkan satu pun batch lengkap; pilihan default tidak diubah.")
+    terbaik = max(valid, key=lambda r: (r["fps_total"], -r["waktu_total_detik"]))
+    kenaikan = []
+    fps_terbaik = 0.0
+    for r in sorted(valid, key=lambda x: x["paralel_diminta"]):
+        naik = ((r["fps_total"] / fps_terbaik - 1) * 100) if fps_terbaik > 0 else 0.0
+        r["kenaikan_vs_terbaik_sebelumnya_persen"] = round(naik, 1)
+        if fps_terbaik == 0 or r["fps_total"] > fps_terbaik * 1.05:
+            kenaikan.append(r["paralel_diminta"])
+        fps_terbaik = max(fps_terbaik, r["fps_total"])
+
+    folder_default = Path(hasil).resolve() / nama
+    folder_default.mkdir(parents=True, exist_ok=True)
+    konfigurasi = {
+        "versi": 1,
+        "waktu_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "fingerprint_batch": fingerprint,
+        "nilai_diuji": kandidat,
+        "paralel_default": terbaik["paralel_diminta"],
+        "fps_total_terbaik": terbaik["fps_total"],
+        "waktu_total_detik_terbaik": terbaik["waktu_total_detik"],
+        "kenaikan_lebih_dari_5_persen": kenaikan,
+    }
+    config_path = folder_default / "paralel-default.json"
+    tmp_config = config_path.with_suffix(".tmp")
+    tmp_config.write_text(json.dumps(konfigurasi, indent=2), encoding="utf-8")
+    os.replace(tmp_config, config_path)
+
+    csv_path = folder_default / "benchmark-paralel.csv"
+    with open(csv_path, "w", newline="", encoding="utf-8") as f:
+        kolom = [
+            "paralel_diminta", "batas_paralel_tertinggi", "job_aktif_maks_terukur",
+            "waktu_total_detik", "total_frame", "fps_total", "job_sukses", "job_gagal", "status",
+            "kenaikan_vs_terbaik_sebelumnya_persen",
+        ]
+        w = csv.DictWriter(f, kolom, extrasaction="ignore")
+        w.writeheader()
+        w.writerows(baris_laporan)
+
+    hasil_benchmark = {
+        "status": "selesai",
+        "paralel_default": terbaik["paralel_diminta"],
+        "fps_total_terbaik": terbaik["fps_total"],
+        "waktu_total_detik_terbaik": terbaik["waktu_total_detik"],
+        "kenaikan_lebih_dari_5_persen": kenaikan,
+        "hasil": baris_laporan,
+        "csv": str(csv_path),
+        "konfigurasi": str(config_path),
+    }
+    if lapor:
+        lapor(hasil_benchmark)
+    return hasil_benchmark
 
 
 def siapkan():

@@ -500,5 +500,150 @@ class Uji(unittest.TestCase):
         self.assertIn("PERINGATAN: Sambungan loop: Perbedaan tepi 12%", job["alasan"])
 
 
+    def test_benchmark_mengukur_semua_paralel_dan_memilih_fps_tercepat(self):
+        proyek = Path(tempfile.mkdtemp())
+        hasil = Path(tempfile.mkdtemp())
+        (proyek / "a.html").write_text("<html></html>", encoding="utf-8")
+        (proyek / "batch.json").write_text(json.dumps({
+            "nama_batch": "uji_benchmark",
+            "job": [{"id": "a", "file": "a.html", "res": "16x16", "fps": 10, "durasi": 10}],
+        }), encoding="utf-8")
+        waktu = {1: 100.0, 2: 80.0, 3: 70.0, 5: 75.0, 10: 90.0}
+        dipanggil = []
+
+        def render_palsu(proyek_arg, hasil_arg, env=None, prefix=(), paralel=0,
+                         lapor=None, penanda="", biner=None):
+            dipanggil.append(paralel)
+            folder = Path(hasil_arg) / "uji_benchmark"
+            for sub in ("video", "thumb", "tmp"):
+                (folder / sub).mkdir(parents=True, exist_ok=True)
+                (folder / sub / "sementara.bin").write_bytes(b"x")
+            zip_file = folder / "hasil-uji_benchmark.zip"
+            zip_file.write_bytes(b"zip")
+            metrik = folder / "metrik.csv"
+            with open(metrik, "w", newline="", encoding="utf-8") as f:
+                w = csv.DictWriter(f, ["batas_paralel", "job_aktif"])
+                w.writeheader()
+                w.writerows([
+                    {"batas_paralel": paralel, "job_aktif": min(paralel, 2)},
+                    {"batas_paralel": max(1, paralel - 1), "job_aktif": min(paralel, 2)},
+                ])
+            return {
+                "job": {"a": {"status": "selesai", "total": 100}},
+                "detik": waktu[paralel],
+                "metrik_csv": str(metrik),
+                "folder": str(folder),
+            }
+
+        with patch.object(massal, "render_massal", side_effect=render_palsu):
+            hasil_benchmark = massal.uji_paralel(proyek, hasil)
+
+        self.assertEqual(dipanggil, [1, 2, 3, 5, 10])
+        self.assertEqual(hasil_benchmark["paralel_default"], 3)
+        self.assertAlmostEqual(hasil_benchmark["fps_total_terbaik"], 100 / 70, places=3)
+        self.assertEqual(hasil_benchmark["kenaikan_lebih_dari_5_persen"], [1, 2, 3])
+        with open(hasil_benchmark["csv"], encoding="utf-8", newline="") as f:
+            baris = list(csv.DictReader(f))
+        self.assertEqual(len(baris), 5)
+        self.assertEqual(baris[2]["paralel_diminta"], "3")
+        self.assertEqual(baris[2]["status"], "lengkap")
+        config = json.loads(Path(hasil_benchmark["konfigurasi"]).read_text(encoding="utf-8"))
+        self.assertEqual(config["paralel_default"], 3)
+        self.assertEqual(config["fingerprint_batch"], massal.fingerprint_batch(proyek, massal.muat(proyek)[1], ""))
+
+        folder_run = Path(hasil) / "_benchmark_paralel" / "uji_benchmark"
+        self.assertTrue(folder_run.exists())
+        for n in (1, 2, 3, 5, 10):
+            hasil_folder = folder_run / next(folder_run.iterdir()).name / f"p{n}" / "uji_benchmark"
+            self.assertFalse((hasil_folder / "video").exists())
+            self.assertTrue((hasil_folder / "metrik.csv").exists())
+
+    def test_benchmark_gagal_tidak_mengubah_default(self):
+        proyek = Path(tempfile.mkdtemp())
+        hasil = Path(tempfile.mkdtemp())
+        (proyek / "a.html").write_text("<html></html>", encoding="utf-8")
+        (proyek / "batch.json").write_text(json.dumps({
+            "nama_batch": "uji_benchmark_gagal",
+            "job": [{"id": "a", "file": "a.html", "res": "16x16", "fps": 1, "durasi": 1}],
+        }), encoding="utf-8")
+        with patch.object(massal, "render_massal", return_value={
+            "job": {"a": {"status": "gagal", "total": 1}},
+            "detik": 10,
+            "metrik_csv": str(Path(hasil) / "missing.csv"),
+            "folder": str(Path(hasil) / "run"),
+        }):
+            with self.assertRaisesRegex(RuntimeError, "tidak menghasilkan"):
+                massal.uji_paralel(proyek, hasil, nilai=(1,))
+        self.assertFalse((Path(hasil) / "uji_benchmark_gagal" / "paralel-default.json").exists())
+
+    def test_fingerprint_batch_berubah_jika_proyek_berubah(self):
+        proyek = Path(tempfile.mkdtemp())
+        html = proyek / "a.html"
+        html.write_text("<html>A</html>", encoding="utf-8")
+        (proyek / "batch.json").write_text(json.dumps({
+            "nama_batch": "uji_fingerprint",
+            "job": [{"id": "a", "file": "a.html", "res": "16x16", "fps": 1, "durasi": 1}],
+        }), encoding="utf-8")
+        jobs = massal.muat(proyek)[1]
+        awal = massal.fingerprint_batch(proyek, jobs, "")
+        html.write_text("<html>B</html>", encoding="utf-8")
+        self.assertNotEqual(awal, massal.fingerprint_batch(proyek, jobs, ""))
+
+
+    def test_render_memakai_default_benchmark_yang_fingerprint_sesuai(self):
+        proyek = Path(tempfile.mkdtemp())
+        hasil = Path(tempfile.mkdtemp())
+        (proyek / "a.html").write_text("<html></html>", encoding="utf-8")
+        (proyek / "batch.json").write_text(json.dumps({
+            "nama_batch": "uji_default_benchmark",
+            "job": [{"id": "a", "file": "a.html", "res": "16x16", "fps": 1, "durasi": 1}],
+        }), encoding="utf-8")
+        jobs = massal.muat(proyek)[1]
+        fingerprint = massal.fingerprint_batch(proyek, jobs, "")
+        folder = Path(hasil) / "uji_default_benchmark"
+        folder.mkdir()
+        (folder / "paralel-default.json").write_text(json.dumps({
+            "fingerprint_batch": fingerprint, "paralel_default": 3,
+        }), encoding="utf-8")
+        (folder / "benchmark-paralel.csv").write_text("paralel_diminta,fps_total\n3,12.5\n", encoding="utf-8")
+
+        class ProsesPalsu:
+            def __init__(self, baris):
+                self.stdout = iter(baris)
+                self.returncode = 0
+
+            def wait(self):
+                return self.returncode
+
+        def popen_palsu(args, **kwargs):
+            out = Path(args[args.index("--out") + 1]) / "hasil.mp4"
+            out.write_bytes(b"video")
+            return ProsesPalsu([
+                json.dumps({"tipe": "progres", "frame": 1}) + "\n",
+                json.dumps({"tipe": "selesai", "path": str(out)}) + "\n",
+            ])
+
+        def run_palsu(args, **kwargs):
+            return SimpleNamespace(stdout="HASIL: lulus\n" if "--cek" in args else "")
+
+        with patch.object(massal, "jumlah_paralel", return_value=1):
+            with patch.object(massal.shutil, "which", return_value=None):
+                with patch.object(massal.subprocess, "Popen", side_effect=popen_palsu):
+                    with patch.object(massal.subprocess, "run", side_effect=run_palsu):
+                        hasil_render = massal.render_massal(
+                            proyek, hasil, paralel=0, biner="fake-renderer"
+                        )
+
+        self.assertEqual(hasil_render["paralel_terpilih"], 3)
+        self.assertEqual(hasil_render["sumber_paralel"], "benchmark")
+        self.assertIn("benchmark 3 melebihi kapasitas", hasil_render["peringatan_paralel"])
+        status = json.loads((folder / "status.json").read_text(encoding="utf-8"))
+        self.assertEqual(status["paralel_terpilih"], 3)
+        self.assertEqual(status["sumber_paralel"], "benchmark")
+        with zipfile.ZipFile(folder / "hasil-uji_default_benchmark.zip") as z:
+            self.assertIn("benchmark-paralel.csv", z.namelist())
+            self.assertIn("paralel-default.json", z.namelist())
+
+
 if __name__ == "__main__":
     unittest.main()
