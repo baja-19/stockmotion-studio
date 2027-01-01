@@ -93,11 +93,41 @@ def muat(proyek):
     return str(nama), jobs
 
 
+def mem_available_gb(meminfo="/proc/meminfo"):
+    """Baca MemAvailable Linux; gunakan API RAM tersedia Windows hanya untuk tes lokal."""
+    if os.name == "nt" and str(meminfo) == "/proc/meminfo":
+        import ctypes
+
+        class MEMORYSTATUSEX(ctypes.Structure):
+            _fields_ = [
+                ("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+            ]
+
+        mem = MEMORYSTATUSEX()
+        mem.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
+        if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(mem)):
+            raise OSError("GlobalMemoryStatusEx gagal membaca RAM tersedia")
+        return mem.ullAvailPhys / 1e9
+
+    teks = Path(meminfo).read_text("utf-8")
+    for baris in teks.splitlines():
+        if baris.startswith("MemAvailable:"):
+            bagian = baris.split()
+            if len(bagian) >= 2 and bagian[1].isdigit():
+                return int(bagian[1]) * 1024 / 1e9
+            break
+    raise RuntimeError(f"MemAvailable tidak ditemukan atau tidak valid di {meminfo}")
+
+
 def jumlah_paralel(n_job, core=None, ram_gb=None):
-    """Job serentak: core + 1, dibatasi RAM (kira-kira 2,5 GB per job, sisakan 2 GB) dan 12."""
+    """Job serentak: core + 1, dibatasi MemAvailable (2,5 GB/job, sisakan 2 GB) dan 12."""
     core = core or os.cpu_count() or 2
     if ram_gb is None:
-        ram_gb = os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 1e9
+        ram_gb = mem_available_gb()
     return max(1, min(n_job, core + 1, int((ram_gb - 2) / 2.5), 12))
 
 
@@ -133,9 +163,11 @@ def tampilan(s, gif=None):
     )
     riwayat = (f'<details><summary>Riwayat perubahan jumlah serentak ({len(s.get("perubahan_paralel", []))})</summary><ul>{perubahan}</ul></details>'
                if perubahan else "")
+    peringatan = s.get("peringatan_paralel")
+    peringatan_html = (f'<p><strong>Peringatan:</strong> {html.escape(str(peringatan))}</p>' if peringatan else "")
     sisa = "menghitung..." if s["sisa"] is None else waktu(s["sisa"])
     return (f'<style>@keyframes p{{to{{transform:rotate(360deg)}}}}</style>{gambar}<h3>{html.escape(s["nama"])}: {s["persen"]:.0f}%</h3>'
-            f'<progress value="{s["persen"]}" max="100" style="width:100%"></progress><p>Berjalan {waktu(s["lama"])} | Sisa sekitar {sisa} | {s["paralel"]} job serentak</p>'
+            f'{peringatan_html}<progress value="{s["persen"]}" max="100" style="width:100%"></progress><p>Berjalan {waktu(s["lama"])} | Sisa sekitar {sisa} | {s["paralel"]} job serentak</p>'
             f'<table><tr><th>Job</th><th>Status</th><th>Frame</th><th>Catatan / galat pertama</th></tr>{baris}</table>{riwayat}')
 
 
@@ -185,12 +217,25 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
             )
             status[j["id"]] = r
     antre = sorted((j for j in jobs if status[j["id"]]["status"] != "selesai"), key=lambda j: (j["prioritas"], -j["durasi"] * j["fps"] * eval_luas(j)))
-    J = paralel or jumlah_paralel(max(1, len(antre)))
+    if paralel < 0:
+        raise ValueError("PARALEL harus 0 (otomatis) atau bilangan positif")
+    kapasitas_otomatis = jumlah_paralel(max(1, len(antre)))
+    J = paralel if paralel > 0 else kapasitas_otomatis
+    peringatan_paralel = ""
+    if paralel > kapasitas_otomatis:
+        peringatan_paralel = (
+            f"PARALEL manual {paralel} melebihi kapasitas terdeteksi {kapasitas_otomatis}. "
+            "Render tetap memakai angka manual yang Anda pilih; pantau RAM/VRAM dan stabilitas."
+        )
     batas, mulai, dilewati = [J], time.time(), sum(r["frame"] for r in status.values())
     kunci_data = threading.Lock()
 
     def simpan():
-        (akar / "status.tmp").write_text(json.dumps(dict(nama_batch=nama, versi_app=TAG, perubahan_paralel=perubahan_paralel, job=status), indent=1))
+        (akar / "status.tmp").write_text(json.dumps(dict(
+            nama_batch=nama, versi_app=TAG, perubahan_paralel=perubahan_paralel,
+            kapasitas_otomatis=kapasitas_otomatis, paralel_manual=paralel,
+            peringatan_paralel=peringatan_paralel, job=status
+        ), indent=1))
         os.replace(akar / "status.tmp", akar / "status.json")
 
     def ringkasan(akhir=False):
@@ -200,8 +245,13 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
             baru, lewat = beres - dilewati, time.time() - mulai
             sisa = (total - beres) / (baru / lewat) if baru > 0 else None
             return dict(nama=nama, persen=100 * beres / total, lama=lewat, sisa=0 if akhir else sisa, paralel=batas[0], akhir=akhir,
+                        kapasitas_otomatis=kapasitas_otomatis, paralel_manual=paralel,
+                        peringatan_paralel=peringatan_paralel,
                         perubahan_paralel=[dict(e) for e in perubahan_paralel],
                         job={i: dict(r) for i, r in status.items()})
+
+    if lapor:
+        lapor(ringkasan())
 
     def satu(j, progres_awal):
         r, i = status[j["id"]], j["id"]
@@ -321,7 +371,7 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
             z.write(f, f.relative_to(akar))
     if lapor:
         lapor(ringkasan(True))
-    return dict(nama_batch=nama, job=status, perubahan_paralel=perubahan_paralel, folder=str(akar), detik=time.time() - mulai)
+    return dict(nama_batch=nama, job=status, perubahan_paralel=perubahan_paralel, kapasitas_otomatis=kapasitas_otomatis, paralel_manual=paralel, peringatan_paralel=peringatan_paralel, folder=str(akar), detik=time.time() - mulai)
 
 
 def eval_luas(j):

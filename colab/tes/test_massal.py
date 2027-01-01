@@ -288,5 +288,71 @@ class Uji(unittest.TestCase):
         self.assertEqual(status["job"]["b"]["status"], "selesai")
 
 
+    def test_mem_available_membaca_field_yang_tepat(self):
+        meminfo = Path(tempfile.mkdtemp()) / "meminfo"
+        meminfo.write_text(
+            "MemTotal:       16000000 kB\n"
+            "MemFree:         1000000 kB\n"
+            "MemAvailable:    4096000 kB\n"
+            "Buffers:          200000 kB\n",
+            encoding="utf-8",
+        )
+        self.assertAlmostEqual(massal.mem_available_gb(meminfo), 4096000 * 1024 / 1e9)
+
+        meminfo.write_text("MemTotal: 1000 kB\nMemFree: 900 kB\n", encoding="utf-8")
+        with self.assertRaisesRegex(RuntimeError, "MemAvailable"):
+            massal.mem_available_gb(meminfo)
+
+    def test_jumlah_paralel_memakai_mem_available_bukan_sysconf(self):
+        with patch.object(massal, "mem_available_gb", return_value=12) as baca:
+            with patch.object(massal.os, "sysconf", side_effect=AssertionError("sysconf tidak boleh dipakai"), create=True):
+                self.assertEqual(massal.jumlah_paralel(40, core=2), 3)
+        baca.assert_called_once_with()
+
+    def test_paralel_manual_di_atas_kapasitas_menampilkan_peringatan(self):
+        proyek = Path(tempfile.mkdtemp())
+        hasil = Path(tempfile.mkdtemp())
+        (proyek / "a.html").write_text("<html></html>", encoding="utf-8")
+        (proyek / "batch.json").write_text(json.dumps({
+            "nama_batch": "uji_peringatan_paralel",
+            "job": [{"id": "a", "file": "a.html", "res": "16x16", "fps": 1, "durasi": 1}],
+        }), encoding="utf-8")
+
+        class ProsesPalsu:
+            def __init__(self, baris):
+                self.stdout = iter(baris)
+                self.returncode = 0
+
+            def wait(self):
+                return self.returncode
+
+        def popen_palsu(args, **kwargs):
+            folder = Path(args[args.index("--out") + 1])
+            video = folder / "hasil.mp4"
+            video.write_bytes(b"video-simulasi")
+            return ProsesPalsu([
+                json.dumps({"tipe": "progres", "frame": 1}) + "\n",
+                json.dumps({"tipe": "selesai", "path": str(video)}) + "\n",
+            ])
+
+        def run_palsu(args, **kwargs):
+            return SimpleNamespace(stdout="HASIL: lulus\n" if "--cek" in args else "")
+
+        cuplikan = []
+        with patch.object(massal, "jumlah_paralel", return_value=1):
+            with patch.object(massal.subprocess, "Popen", side_effect=popen_palsu):
+                with patch.object(massal.subprocess, "run", side_effect=run_palsu):
+                    hasil_render = massal.render_massal(
+                        proyek, hasil, paralel=3, lapor=cuplikan.append, biner="fake-renderer"
+                    )
+
+        self.assertEqual(hasil_render["paralel_manual"], 3)
+        self.assertEqual(hasil_render["kapasitas_otomatis"], 1)
+        self.assertIn("melebihi kapasitas terdeteksi 1", hasil_render["peringatan_paralel"])
+        self.assertIn("melebihi kapasitas terdeteksi 1", massal.tampilan(cuplikan[0]))
+        status = json.loads((Path(hasil_render["folder"]) / "status.json").read_text(encoding="utf-8"))
+        self.assertIn("melebihi kapasitas terdeteksi 1", status["peringatan_paralel"])
+
+
 if __name__ == "__main__":
     unittest.main()
