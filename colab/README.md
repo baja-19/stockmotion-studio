@@ -16,3 +16,9 @@ diputus sewaktu-waktu, dan hasil di runtime hilang saat runtime dihapus.
 
 Batasan yang perlu dibaca: [FAQ Google Colab](https://research.google.com/colaboratory/faq.html).
 Berkas diproses di server Google. Notebook tidak meminta token, kata sandi, atau akses Drive.
+
+## Cek GPU (tanpa kompilasi)
+
+[Buka Cek_GPU di Colab](https://colab.research.google.com/github/baja-19/stockmotion-studio/blob/main/colab/Cek_GPU.ipynb),
+pilih runtime **T4 GPU**, **Run all**, salin "Hasil Cek GPU", lalu hapus runtime.
+

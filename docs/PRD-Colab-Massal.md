@@ -371,7 +371,7 @@ Fakta di bagian 2 sudah dicocokkan dengan kode: sesuai.
 
 | ID | Status | Bukti |
 |---|---|---|
-| CB-00 | Belum, menunggu pemilik menjalankan | `colab/StockMotion_Colab.ipynb` sudah menguji v0.9.9 |
+| CB-00 | Sebagian: angka diterima, renderer T4 dicek ulang, menunggu persetujuan | Bagian 16 |
 | CB-01 | Belum | `src-tauri/Cargo.toml` masih mewajibkan Tauri |
 | CB-02 | Belum | `.github/workflows/release.yml` hanya membuat ZIP Windows |
 | CB-03 | Belum | `src-tauri/src/main.rs` tidak punya `--json` atau `--thread` |
@@ -388,3 +388,25 @@ encoder libx264. Render 4K60, sel pemasangan apt, dan GPU belum dicoba.
 
 Catatan untuk CB-00 di T4: v0.9.9 belum memakai flag Vulkan (CB-04), jadi gambar frame bisa saja tetap
 dikerjakan CPU walau GPU tersedia. Baris "Gambar oleh" di hasil menunjukkan yang sebenarnya.
+
+## 16. Hasil CB-00 (dijalankan pemilik di Colab, 1 Januari 2027, v0.9.9)
+
+Klip 10 detik, waktu dalam detik. Runtime CPU: Xeon 2,20 GHz, 2 inti, RAM 13,6 GB. Runtime T4: Xeon 2,00 GHz, 2 inti,
+RAM 13,6 GB, driver 580.82.07.
+
+| Klip | Colab CPU | RAM puncak (GB) | Colab T4 | RAM puncak (GB) | T4 lebih cepat |
+|---|---|---|---|---|---|
+| gelombang 1080p30 | 62,7 | 1,92 | 40,6 | 2,04 | 1,5x |
+| gelombang 4K60 | 401,3 | 9,57 | 231,5 | 2,90 | 1,7x |
+| tahun-baru-2027 1080p30 | 172,1 | 2,01 | 107,9 | 2,30 | 1,6x |
+| tahun-baru-2027 4K60 | 1071,5 | 10,53 | 751,7 | 3,07 | 1,4x |
+
+- Encoder: CPU memakai libx264, T4 memakai h264_nvenc. Di keduanya frame digambar CPU.
+- Pembanding di T4, gelombang 1080p30 dengan `--cpu` (libx264): 59,1 detik.
+- Waktu build: 797 detik (CPU) dan 563 detik (T4).
+- Sandbox Chrome tidak jalan di kedua runtime; uji dilakukan dengan `--no-sandbox` sebagai pengguna bukan root.
+- Renderer WebGL: "tidak ada". Notebook saat itu tidak memasang `libnvidia-gl`, jadi belum bisa disimpulkan T4 tidak
+  bisa menggambar. Dicek ulang dengan `colab/Cek_GPU.ipynb`.
+- Pembanding laptop pemilik (`hasil-uji/benchmark-4k60.json`, v0.9.7, AMD Athlon Silver 3050U, h264_amf):
+  gelombang 4K60 10 detik 230,6 detik, setara Colab T4.
+
