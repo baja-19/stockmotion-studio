@@ -2,6 +2,7 @@
 
 Saat ini baru **uji kelayakan (C-00)**: mengukur apakah mesin render layak dijalankan di Colab.
 Belum ada form, link website, atau simpan ke Drive; itu menunggu hasil uji dan persetujuan.
+Notebook menguji rilis **v0.9.9**. Rencana lengkap: [PRD Colab Render Massal](../docs/PRD-Colab-Massal.md).
 
 [Buka di Colab](https://colab.research.google.com/github/baja-19/stockmotion-studio/blob/main/colab/StockMotion_Colab.ipynb)
 
