@@ -1,4 +1,4 @@
-import json, sys, tempfile, unittest, zipfile
+import json, sys, tempfile, time, unittest, zipfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 import massal
@@ -100,6 +100,21 @@ class Uji(unittest.TestCase):
     def test_F05_alasan_cek(self):
         h, _ = batch("biasa")
         self.assertIn("Label AI belum tercatat", h["job"]["j0"]["alasan"])
+
+    def test_S02_cek_di_luar_slot(self):
+        asli = massal.subprocess.run
+        def lambat(a, *x, **k):
+            if "--cek" in a:
+                time.sleep(0.8)
+            return asli(a, *x, **k)
+        massal.subprocess.run = lambat
+        try:
+            mulai = time.time()
+            h, _ = batch("biasa", "biasa", "biasa", paralel=1)
+        finally:
+            massal.subprocess.run = asli
+        self.assertTrue(all(r["status"] == "selesai" and r["cek"] == "Peringatan" for r in h["job"].values()))
+        self.assertLess(time.time() - mulai, 2.4)  # berurutan di dalam slot akan lebih dari 3 detik
 
 
 if __name__ == "__main__":

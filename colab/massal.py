@@ -1,5 +1,6 @@
 """Render Massal StockMotion (CB-07 s.d. CB-10). Dipakai oleh Render_Massal.ipynb."""
 import base64, csv, hashlib, html, json, os, re, shutil, subprocess, threading, time, urllib.request, zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 TAG = "v0.10.0"
@@ -200,11 +201,28 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
     def ringkasan(akhir=False):
         with kunci_data:
             total = sum(r["total"] for r in status.values())
-            beres = sum(r["total"] if r["status"] in ("selesai", "gagal") else r["frame"] for r in status.values())
+            beres = sum(r["total"] if r["status"] in ("selesai", "gagal", "periksa") else r["frame"] for r in status.values())
             baru, lewat = beres - dilewati, time.time() - mulai
             sisa = (total - beres) / (baru / lewat) if baru > 0 else None
             return dict(nama=nama, persen=100 * beres / total, lama=lewat, sisa=0 if akhir else sisa, paralel=batas[0], akhir=akhir, alasan=alasan_serentak[-4:],
                         job={i: dict(r) for i, r in status.items()})
+
+    def selesaikan(j, path, kerja):
+        r, i = status[j["id"]], j["id"]
+        try:
+            video = akar / "video" / f"{i}.{EXT[j['format']]}"
+            shutil.move(path, video)
+            cek = subprocess.run([BIN, "cli", "--cek", str(video)], capture_output=True, text=True).stdout
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-frames:v", "1", "-vf", "scale=320:-2", str(akar / "thumb" / f"{i}.jpg")])
+            with kunci_data:
+                r["cek"] = next((x.split(":", 1)[1].strip() for x in cek.splitlines() if x.startswith("HASIL:")), "?")
+                r["alasan"] = "; ".join(" ".join(x.split()) for x in cek.splitlines() if x.startswith(("GAGAL", "PERINGATAN")))
+                r.update(status="selesai", ukuran=video.stat().st_size)
+                r.pop("error", None)  # riwayat tiap percobaan tetap ada di r["riwayat"]
+            shutil.rmtree(kerja, ignore_errors=True)
+        except Exception as e:
+            with kunci_data:
+                r.update(status="gagal", error=f"setelah render: {e}")
 
     def satu(j):
         r, i = status[j["id"]], j["id"]
@@ -235,22 +253,16 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
                     pass
             p.wait()
         if p.returncode == 0 and path:
-            video = akar / "video" / f"{i}.{EXT[j['format']]}"
-            shutil.move(path, video)
-            cek = subprocess.run([BIN, "cli", "--cek", str(video)], capture_output=True, text=True).stdout
-            r["cek"] = next((x.split(":", 1)[1].strip() for x in cek.splitlines() if x.startswith("HASIL:")), "?")
-            r["alasan"] = "; ".join(" ".join(x.split()) for x in cek.splitlines() if x.startswith(("GAGAL", "PERINGATAN")))
-            subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-frames:v", "1", "-vf", "scale=320:-2", str(akar / "thumb" / f"{i}.jpg")])
             with kunci_data:
-                r.update(status="selesai", frame=r["total"], detik=round(time.time() - awal, 1), ukuran=video.stat().st_size)
-                r.pop("error", None)  # riwayat tiap percobaan tetap ada di r["riwayat"]
-            shutil.rmtree(kerja, ignore_errors=True)
+                r.update(status="periksa", frame=r["total"], detik=round(time.time() - awal, 1))
+            # Cek dan thumbnail di luar slot render, agar job berikutnya langsung mulai.
+            periksa[i] = pemeriksa.submit(selesaikan, j, path, kerja)
             return True
         r["kode"] = p.returncode
         r["error"] = (galat or (akar / "log" / f"{i}.err").read_text(errors="replace")[-300:] or f"keluar {p.returncode}").strip()
         return False
 
-    jalan = {}
+    jalan, periksa, pemeriksa = {}, {}, ThreadPoolExecutor(max_workers=2)
     metrik, cpu_lalu, metrik_berikut = open(akar / "metrik.csv", "w", newline=""), {}, 0.0
     tulis_metrik = csv.DictWriter(metrik, ["detik", "cpu", "ram_gb", "gpu", "nvenc", "vram_gb", "jalan", "frame"])
     tulis_metrik.writeheader()
@@ -285,7 +297,7 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
                 else:
                     r["status"] = "gagal"
 
-    while antre or jalan:
+    while antre or jalan or any(not f.done() for f in periksa.values()):
         # Satu per satu: job berikutnya baru dimulai setelah yang sebelumnya sudah menggambar.
         while antre and len(jalan) < batas[0] and all(time.time() - t > TUNGGU_MULAI for t in list(berjalan_sejak.values())):
             j = antre.pop(0)
@@ -306,6 +318,7 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
             metrik.flush()
         if lapor:
             lapor(ringkasan())
+    pemeriksa.shutdown()
     metrik.close()
     rata = {k: [r[k] for r in status.values() if k in r] for k in ("gambar_ms", "tangkap_ms", "transfer_ms", "encode_ms")}
     rata = {k: sum(v) / len(v) for k, v in rata.items() if v}
