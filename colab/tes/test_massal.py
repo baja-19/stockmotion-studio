@@ -458,5 +458,47 @@ class Uji(unittest.TestCase):
             self.assertIn("metrik.csv", z.namelist())
 
 
+    def test_alasan_peringatan_cli_disimpan_di_laporan_csv(self):
+        proyek = Path(tempfile.mkdtemp())
+        hasil = Path(tempfile.mkdtemp())
+        (proyek / "a.html").write_text("<html></html>", encoding="utf-8")
+        (proyek / "batch.json").write_text(json.dumps({
+            "nama_batch": "uji_alasan_cek",
+            "job": [{"id": "a", "file": "a.html", "res": "16x16", "fps": 1, "durasi": 1}],
+        }), encoding="utf-8")
+
+        class ProsesPalsu:
+            def __init__(self, baris):
+                self.stdout = iter(baris)
+                self.returncode = 0
+
+            def wait(self):
+                return self.returncode
+
+        def popen_palsu(args, **kwargs):
+            folder = Path(args[args.index("--out") + 1])
+            video = folder / "hasil.mp4"
+            video.write_bytes(b"video-simulasi")
+            return ProsesPalsu([
+                json.dumps({"tipe": "progres", "frame": 1}) + "\n",
+                json.dumps({"tipe": "selesai", "path": str(video)}) + "\n",
+            ])
+
+        baris_peringatan = f"{'PERINGATAN':<11} {'Sambungan loop':<28} Perbedaan tepi 12%\nHASIL: Peringatan\n"
+
+        def run_palsu(args, **kwargs):
+            return SimpleNamespace(stdout=baris_peringatan if "--cek" in args else "")
+
+        with patch.object(massal.shutil, "which", return_value=None):
+            with patch.object(massal.subprocess, "Popen", side_effect=popen_palsu):
+                with patch.object(massal.subprocess, "run", side_effect=run_palsu):
+                    hasil_render = massal.render_massal(proyek, hasil, paralel=1, biner="fake-renderer")
+
+        with open(Path(hasil_render["folder"]) / "laporan.csv", encoding="utf-8", newline="") as f:
+            job = next(csv.DictReader(f))
+        self.assertEqual(job["cek"], "Peringatan")
+        self.assertIn("PERINGATAN: Sambungan loop: Perbedaan tepi 12%", job["alasan"])
+
+
 if __name__ == "__main__":
     unittest.main()

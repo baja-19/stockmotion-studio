@@ -266,6 +266,19 @@ def parse_engine_info(info, total_frame):
     return hasil
 
 
+def alasan_cek(output):
+    """Kumpulkan alasan dari baris PERINGATAN/GAGAL keluaran CLI --cek."""
+    alasan = []
+    for baris in str(output or "").splitlines():
+        keadaan = baris[:11].strip().upper()
+        if keadaan not in ("PERINGATAN", "GAGAL"):
+            continue
+        nama = baris[12:40].strip() if len(baris) >= 40 else ""
+        detail = baris[41:].strip() if len(baris) > 41 else ""
+        alasan.append(": ".join(x for x in (keadaan, nama, detail) if x))
+    return "; ".join(alasan)
+
+
 def analisis_hambatan(status):
     """Pilih tahap per-frame terbesar dari estimasi kalibrasi job yang selesai."""
     tahap = (
@@ -475,7 +488,9 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
             video = akar / "video" / f"{i}.{EXT[j['format']]}"
             shutil.move(path, video)
             cek = subprocess.run([BIN, "cli", "--cek", str(video)], capture_output=True, text=True).stdout
-            r["cek"] = next((x.split(":", 1)[1].strip() for x in cek.splitlines() if x.startswith("HASIL:")), "?")
+            with kunci_data:
+                r["cek"] = next((x.split(":", 1)[1].strip() for x in cek.splitlines() if x.startswith("HASIL:")), "?")
+                r["alasan"] = alasan_cek(cek)
             subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-frames:v", "1", "-vf", "scale=320:-2", str(akar / "thumb" / f"{i}.jpg")])
             with kunci_data:
                 r.update(status="selesai", frame=r["total"], detik=round(time.time() - awal, 1), ukuran=video.stat().st_size)
@@ -558,7 +573,7 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
     with open(akar / "laporan.csv", "w", newline="", encoding="utf-8") as f:
         kolom_laporan = [
             "id", "status", "detik", "total", "ukuran", "percobaan", "galat_pertama",
-            "riwayat_galat", "encoder", "renderer", "cek", "error", "engine_detik",
+            "riwayat_galat", "encoder", "renderer", "cek", "alasan", "error", "engine_detik",
             "gambar_ms_per_frame", "tangkap_ms_per_frame", "transfer_ms_per_frame",
             "encode_ms_per_frame", "gambar_estimasi_detik", "tangkap_estimasi_detik",
             "transfer_estimasi_detik", "encode_estimasi_detik", "siapkan_detik",
