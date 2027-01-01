@@ -13,7 +13,7 @@ function toast(message, kind = '') {
 
 /* U-07 pesan error: penyebab, baris, dan tindakan */
 const CAUSES = [
-  [/Kode memuat berkas dari internet/i, 'Pustaka dari CDN diblokir agar render konsisten. Unduh pustaka tersebut dan gunakan berkas lokal di folder proyek.'],
+  [/dari internet/i, 'Render berjalan tanpa internet, jadi berkas luar diblokir. Salin berkasnya ke folder proyek lalu panggil dengan alamat relatif.'],
   [/is not defined/i, 'Ada nama yang dipakai tetapi belum dibuat. Periksa ejaannya.'],
   [/is not a function/i, 'Sesuatu dipanggil sebagai fungsi padahal bukan.'],
   [/(of|property).*(undefined|null)|(undefined|null) is not an object/i, 'Membaca isi dari nilai yang kosong. Pastikan elemen atau data sudah ada.'],

@@ -31,74 +31,28 @@
   window.setTimeout = (f, ms, ...x) => add(f, ms, false, x);
   window.setInterval = (f, ms, ...x) => add(f, ms, true, x);
   window.clearTimeout = window.clearInterval = (id) => { timers = timers.filter((t) => t.id !== id); };
-  const errors = [], failedRemote = new Set(), warnings = new Set();
-  let workerUsed = false;
-  const warn = (message) => {
-    if (warnings.has(message)) return;
-    warnings.add(message);
-    if (parent !== window) parent.postMessage({ warning: [...warnings].join(' ') }, '*');
-  };
-  for (const type of ['Worker', 'SharedWorker']) {
-    const Native = window[type];
-    if (typeof Native !== 'function') continue;
-    try {
-      window[type] = new Proxy(Native, {
-        construct(target, args, newTarget) {
-          workerUsed = true;
-          warn('Web Worker terdeteksi; jam virtual dan timer di dalam worker tidak dikendalikan.');
-          return Reflect.construct(target, args, newTarget);
-        },
-      });
-    } catch { /* browser lama: penanda Web Worker tidak tersedia */ }
-  }
-  const report = (message) => {
-    const urls = [...failedRemote];
-    const m = urls.length && !String(message).startsWith('Kode memuat berkas dari internet:')
-      ? `Kode memuat berkas dari internet: ${urls.join(', ')} | ${message}`
-      : String(message);
-    errors.push(m);
+  const errors = [];
+  const report = (m) => { errors.push(m); if (parent !== window) parent.postMessage({ error: m }, '*'); };
+  window.addEventListener('error', (e) => report((e.message || 'Gagal memuat') + (e.lineno ? ' (baris ' + e.lineno + ')' : '')));
+  /* W-03: kebijakan halaman memblokir semua alamat luar. Laporkan dan hentikan render, jangan diam. */
+  document.addEventListener('securitypolicyviolation', (e) => {
+    const u = e.blockedURI;
+    if (!/^(https?|wss?):/i.test(u) || u.startsWith(location.origin + '/')) return;
+    const m = 'Kode memuat berkas dari internet: ' + u;
+    if (errors.includes(m)) return;
+    errors.unshift(m); // sebab paling awal, di atas error turunan seperti "THREE is not defined"
     if (parent !== window) parent.postMessage({ error: m }, '*');
-  };
-  const remoteAddress = (raw) => {
-    if (typeof raw !== 'string' || !raw) return null;
-    try {
-      const u = new URL(raw, location.href);
-      return ['http:', 'https:'].includes(u.protocol) && u.origin !== location.origin ? u.href : null;
-    } catch { return null; }
-  };
-  const reportRemote = (raw) => {
-    const url = remoteAddress(raw);
-    if (!url || failedRemote.has(url)) return false;
-    failedRemote.add(url);
-    const message = `Kode memuat berkas dari internet: ${[...failedRemote].join(', ')}`;
-    errors.push(message);
-    if (parent !== window) parent.postMessage({ error: message }, '*');
-    return true;
-  };
-  const resourceUrl = (target) => target && target !== window
-    ? target.src || target.href || target.currentSrc || target.getAttribute?.('src') || target.getAttribute?.('href') || ''
-    : '';
-  // Capture diperlukan karena error dari elemen script/link/image tidak bubble.
-  window.addEventListener('error', (e) => {
-    if (reportRemote(resourceUrl(e.target))) return;
-    report((e.message || 'Gagal memuat') + (e.lineno ? ' (baris ' + e.lineno + ')' : ''));
-  }, true);
-  const realFetch = typeof window.fetch === 'function' ? window.fetch.bind(window) : null;
-  if (realFetch) window.fetch = (input, ...args) => {
-    const url = remoteAddress(typeof input === 'string' ? input : input?.url);
-    return realFetch(input, ...args).catch((e) => { if (url) reportRemote(url); throw e; });
-  };
-  const realXhrOpen = XMLHttpRequest.prototype.open;
-  XMLHttpRequest.prototype.open = function (method, url, ...args) {
-    const address = remoteAddress(String(url));
-    if (address) this.addEventListener('error', () => reportRemote(address), { once: true });
-    return realXhrOpen.call(this, method, url, ...args);
-  };
-  window.addEventListener('unhandledrejection', (e) => {
-    const detail = String(e.reason?.stack || e.reason || '');
-    const url = /https?:\/\/[^\s)'\"]+/.exec(detail)?.[0];
-    if (url) reportRemote(url);
   });
+  /* W-05: yang waktunya tidak bisa dikendalikan jam virtual diperingatkan, tidak didiamkan. */
+  const risks = new Set();
+  const risk = (m) => { if (risks.has(m)) return; risks.add(m); if (parent !== window) parent.postMessage({ risk: m }, '*'); };
+  const WORKER = 'Kode memakai Web Worker: waktunya tidak bisa dikendalikan, hasilnya bisa salah atau tidak bergerak.';
+  const MEDIA = 'Kode memakai video atau audio: waktunya tidak bisa dikendalikan, hasilnya bisa salah.';
+  const watch = (name, m) => { const Real = window[name]; if (Real) window[name] = class extends Real { constructor(...x) { risk(m); super(...x); } }; };
+  watch('Worker', WORKER); watch('SharedWorker', WORKER); watch('Audio', MEDIA); watch('AudioContext', MEDIA); watch('webkitAudioContext', MEDIA);
+  const realPlay = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function (...x) { risk(MEDIA); return realPlay.apply(this, x); };
+  const mediaInPage = () => { if (document.querySelector('video,audio')) risk(MEDIA); };
   const line = (e) => { const l = /:(\d+):\d+\)?$/m.exec(e.stack || ''); return l ? ' (baris ' + l[1] + ')' : ''; };
   const guard = (fn) => { try { fn(); } catch (e) { report(String(e.message || e) + line(e)); } };
   const born = new WeakMap(), known = new Set();
@@ -108,8 +62,8 @@
   const init = () => ready || (ready = (async () => {
     if (document.readyState !== 'complete') await new Promise((r) => window.addEventListener('load', r, { once: true }));
     await document.fonts.ready;
+    mediaInPage();
     if (window.motion && window.motion.setup) { try { await window.motion.setup(W, H, seed); } catch (e) { report('setup: ' + e.message + line(e)); } }
-    if (document.querySelector('video,audio')) warn('Elemen video/audio terdeteksi; waktu pemutarannya tidak dikendalikan oleh jam virtual.');
     adopt(0);
   })());
   async function seek(t) {
@@ -184,7 +138,12 @@
       const x = g.getExtension('WEBGL_debug_renderer_info');
       return String(g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER));
     },
-    async info() { await init(); const media = !!document.querySelector('video,audio'); if (media) warn('Elemen video/audio terdeteksi; waktu pemutarannya tidak dikendalikan oleh jam virtual.'); return JSON.stringify({ duration: Number(window.motion && window.motion.duration) || 0, scripted, contract: !!(window.motion && window.motion.renderFrame), media, worker: workerUsed, errors: errors.slice(0, 5) }); },
+    async info() {
+      await init();
+      await new Promise((r) => realTimeout(r, 0)); // beri kesempatan laporan blokir yang masih antre
+      mediaInPage();
+      return JSON.stringify({ duration: Number(window.motion && window.motion.duration) || 0, scripted, contract: !!(window.motion && window.motion.renderFrame), risks: [...risks], errors: errors.slice(0, 5) });
+    },
   };
   let chain = Promise.resolve(), shown = 0;
   /* Kode tanpa renderFrame (atau yang menyimpan keadaan) dilangkahi frame demi frame, sama seperti saat render. */

@@ -47,7 +47,7 @@ pub struct Worker { child: Child, ws: WebSocket<MaybeTlsStream<TcpStream>>, sess
 #[derive(Default, Clone, Copy)]
 pub struct Timing { pub draw: f64, pub grab: f64, pub transfer: f64, pub frames: u64 }
 
-pub struct Info { pub contract: bool, pub media: bool, pub worker: bool, pub scripted: bool, pub duration: Option<f64> }
+pub struct Info { pub contract: bool, pub scripted: bool, pub duration: Option<f64>, pub risks: Vec<String> }
 
 static SERIAL: AtomicU64 = AtomicU64::new(0);
 static IDLE: Mutex<Vec<(Instant, Worker)>> = Mutex::new(Vec::new());
@@ -156,7 +156,8 @@ impl Worker {
     pub fn info(&mut self) -> Result<Info, String> {
         let v: Value = serde_json::from_str(&self.eval("window.__motion.info()")?).map_err(|e| e.to_string())?;
         errors(&v["errors"])?;
-        Ok(Info { contract: v["contract"] == true, media: v["media"] == true, worker: v["worker"] == true, scripted: v["scripted"] == true, duration: v["duration"].as_f64().filter(|d| *d > 0.0) })
+        let risks = v["risks"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+        Ok(Info { contract: v["contract"] == true, scripted: v["scripted"] == true, duration: v["duration"].as_f64().filter(|d| *d > 0.0), risks })
     }
 
     pub fn gpu(&mut self) -> String { self.eval("window.__motion.gpu()").unwrap_or_else(|_| "tidak diketahui".into())

@@ -3,7 +3,8 @@
 Tanggal: 31 Desember 2026. Dasar: rilis v0.9.5, commit `98aa886`.
 Riwayat PRD sebelumnya tetap ada di git.
 
-> **Prioritas aktif (31 Desember 2026):** Dokumen kerja utama sekarang adalah `docs/PRD-Windows.md`, berdasar v0.9.7 (`e011c77`) dan perubahan remote sesudahnya. Bila urutan, prioritas, atau keputusan berbeda dengan PRD ini (termasuk bagian 15), ikuti `docs/PRD-Windows.md`: kerjakan W-P0, lalu W-P1, lalu W-P2. A1-A4, templat/pustaka animasi, upscale, Google Colab, dan fitur lain ditunda sampai W-P0 serta W-P1 lulus di laptop pemilik; urutan setelah itu disepakati kembali. PRD ini dan riwayatnya tetap dipertahankan sebagai referensi, bukan dihapus atau dijalankan mendahului PRD Windows.
+> **Prioritas sekarang: `docs/PRD-Windows.md`.** Bila berbeda dengan berkas ini (termasuk bagian 15),
+> yang berlaku PRD Windows: kelancaran di Windows didahulukan, fitur baru menyusul.
 
 ## Prompt untuk AI
 
@@ -388,7 +389,7 @@ Disetujui pemilik. Bagian ini berlaku bila berbeda dengan bagian di atas.
 | Versi | Isi |
 |---|---|
 | 0.9.7 | F-01 (ukur klip 60 detik), Q-01, Q-02, dan notebook uji C-00 untuk dijalankan pemilik di Colab |
-| 0.9.8 | A1-A4 |
+| 0.9.8 | W-P0 di `docs/PRD-Windows.md` (menggantikan A1-A4, yang ditunda) |
 | Sesudahnya | S1-S5 dari `docs/PRD-0.9.3-0.12.md`, sesudah A1-A4 |
 | Berikutnya | U-01 (U-02 menunggu kunci tanda tangan dari pemilik), lalu L-01 sampai L-03, D-01, D-02, K-01, lalu upscale, proyek tambahan, dan sisa Colab bila C-00 disetujui |
 
@@ -409,4 +410,6 @@ Disetujui pemilik. Bagian ini berlaku bila berbeda dengan bagian di atas.
 | C-00 | Notebook siap (v0.9.7); menunggu pemilik menjalankannya di Colab | Logika sel di Linux |
 | D-01 | Sebagian: baru peringatan video/audio | |
 | A4 | Sebagian: detail aset punya pemutar dan "Buka proyek", belum "Render lagi" | |
+| W-02 sampai W-05, W-16, W-17 | Selesai (v0.9.8) | Linux dan runner GitHub |
+| W-01 | Sebagian: uji otomatis lulus pada v0.9.7 (`hasil-uji/`); uji lewat jendela **belum** | Laptop (dicatat sesi ChatGPT) |
 | Lainnya | Belum | |

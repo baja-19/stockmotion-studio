@@ -1,9 +1,10 @@
-# StockMotion Studio 0.9.7 (menuju 1.0)
+# StockMotion Studio 0.9.8 (menuju 1.0)
 
 ## Jalankan di Windows 10/11
 1. Ekstrak ZIP ke folder baru. Data lama di `%APPDATA%\id.stockmotion.studio` tetap dipakai.
 2. Bila punya `bin\ffmpeg.exe` dan `bin\ffprobe.exe` dari versi lama, salin ke folder `bin`. Bila tidak, diunduh otomatis (perlu internet).
 3. Klik dua kali **`JALANKAN.bat`**. Chrome atau Edge harus terpasang.
+4. Kode animasi harus berdiri sendiri: berkas dari internet (CDN) diblokir dan render dihentikan.
 
 Unduh ZIP dari halaman **Releases** di GitHub. `bin\StockMotion.exe` di ZIP itu dibuat di runner GitHub (Windows),
 **belum diuji di laptop**, dan tidak ditandatangani, jadi Windows SmartScreen bisa memberi peringatan.
@@ -18,7 +19,8 @@ Perubahan tiap versi ada di `CHANGELOG.md`.
 K-05 hanya menghapus lalu memulihkan file kecil yang dibuat uji itu sendiri.
 
 ## Status
-PRD yang berlaku: **`docs/PRD-Windows.md`** (prioritas kelancaran Windows). `PRD-UPGRADE.md` tetap disimpan sebagai rencana fitur lama; A1-A4, templat, upscale, dan Colab ditunda sampai gerbang Windows terpenuhi.
+PRD yang berlaku sekarang: **`docs/PRD-Windows.md`** (harus lancar di Windows dulu).
+Daftar fitur dan status lengkap ada di `PRD-UPGRADE.md`.
 
 Laporan uji laptop 30 Des 2026 (commit `9d5af80`): build native dan tes otomatis lulus, 60 detik 4K60 selesai,
 uji AMD, cadangan CPU, dan Recycle Bin lulus. Jendela aplikasi asli belum diuji dengan tangan.

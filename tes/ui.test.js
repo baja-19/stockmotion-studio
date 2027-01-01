@@ -10,7 +10,8 @@ let doc = '';
 const server = http.createServer((q, r) => {
   const url = q.url.split('?')[0];
   if (url === '/runtime.js') return r.end(runtime);
-  if (url === '/doc') { r.setHeader('content-type', 'text/html'); return r.end('<!doctype html>' + boot + doc); }
+  // Kebijakan yang sama dengan server.rs, agar blokir berkas luar ikut teruji.
+  if (url === '/doc') { r.setHeader('content-type', 'text/html'); r.setHeader('content-security-policy', `default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' http://${q.headers.host}; style-src 'unsafe-inline'; img-src data: blob:; font-src data:`); return r.end('<!doctype html>' + boot + doc); }
   const file = path.join(root, 'ui', url === '/' ? 'index.html' : url);
   if (!fs.existsSync(file)) { r.statusCode = 404; return r.end(); }
   r.setHeader('content-type', { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' }[path.extname(file)] || 'application/octet-stream');
@@ -182,6 +183,29 @@ const ok = (cond, message) => { if (!cond) throw new Error(message); };
     await page.evaluate(() => { window.__state.confirm = true; });
     await page.click('#render'); await page.waitForTimeout(700);
     ok((await calls(page, 'enqueue')).length === 1, 'tidak masuk antrean setelah setuju');
+  });
+
+  await test('W-03 pratinjau menyebut alamat berkas dari internet, bukan hanya error turunannya', async () => {
+    await type(page, '<canvas></canvas><script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script><script>gsap.to({}, {});</script>');
+    await page.waitForFunction(() => document.getElementById('errbar').textContent.includes('Kode memuat berkas dari internet: https://cdnjs'), null, { timeout: 4000 });
+    await page.waitForTimeout(500);
+    ok((await page.textContent('#errbar')).includes('dari internet'), 'pesan tertimpa error lain');
+  });
+
+  await test('W-05 Web Worker: diperingatkan di pratinjau dan ditanya sebelum render', async () => {
+    await type(page, '<canvas></canvas><script>new Worker(URL.createObjectURL(new Blob(["1"])));window.motion={renderFrame(){}};</script>');
+    await page.waitForSelector('#risk:not([hidden])', { timeout: 4000 });
+    ok((await page.textContent('#risk')).includes('Web Worker'), 'peringatan salah');
+    await page.waitForSelector('#render:enabled');
+    await page.evaluate(() => { window.__state.calls.length = 0; window.__asked = ''; window.__state.confirm = false; window.__TAURI__.dialog.confirm = async (m) => { window.__asked = m; return window.__state.confirm; }; });
+    await page.click('#render'); await page.waitForTimeout(700);
+    ok((await page.evaluate(() => window.__asked)).includes('Web Worker'), 'tidak ditanya');
+    ok((await calls(page, 'enqueue')).length === 0, 'tetap masuk antrean setelah Batal');
+    await page.evaluate(() => { window.__state.confirm = true; });
+    await page.click('#render'); await page.waitForTimeout(700);
+    ok((await calls(page, 'enqueue')).length === 1, 'tidak masuk antrean setelah setuju');
+    await type(page, '<canvas></canvas><script>window.motion={renderFrame(){}};</script>');
+    await page.waitForSelector('#risk', { state: 'hidden' });
   });
 
   await page.close(); page = await open();

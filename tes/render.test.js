@@ -21,14 +21,6 @@ function render(name, extra = [], env = {}, cpu = true) {
   const video = fs.readdirSync(out).find((f) => f.endsWith('.mp4'));
   return { status: r.status, text: r.stdout + r.stderr, work, video: video && path.join(out, video) };
 }
-function estimatePlan(name, html) {
-  const file = path.join(dir, name + '.html');
-  fs.writeFileSync(file, html);
-  const r = cp.spawnSync(bin, ['cli', file, '--res', '640x360', '--fps', '5', '--durasi', '2', '--worker', '1', '--cpu', '--estimasi'], { encoding: 'utf8' });
-  ok(r.status === 0, r.stdout + r.stderr);
-  try { return JSON.parse(r.stdout.trim()); }
-  catch (e) { throw new Error('JSON estimasi tidak valid: ' + r.stdout + e.message); }
-}
 const frames = (video) => cp.execFileSync('ffmpeg', ['-v', 'error', '-i', video, '-f', 'framemd5', '-'], { encoding: 'utf8' }).split('\n').filter((l) => l && l[0] !== '#').map((l) => l.split(',').pop().trim());
 const segments = (work) => (fs.existsSync(work) ? fs.readdirSync(work).filter((f) => f.startsWith('seg')) : []);
 
@@ -107,17 +99,6 @@ test('F-03 disk kurang sebelum Gabung: potongan disimpan, lalu bisa dilanjutkan'
   ok(again.status === 0 && frames(again.video).join() === frames(reference.video).join(), again.text);
 });
 
-test('W-05 video/audio memberi peringatan pada rencana sebelum render', () => {
-  const plan = estimatePlan('w05-media', '<canvas></canvas><video></video><audio></audio><script>const c=document.querySelector("canvas"),x=c.getContext("2d");window.motion={duration:2,setup(w,h){c.width=w;c.height=h},renderFrame(){x.fillRect(0,0,10,10)}}</script>');
-  ok(Array.isArray(plan.peringatan) && plan.peringatan.some((w) => w.includes('Elemen video/audio terdeteksi')), JSON.stringify(plan));
-});
-
-test('W-05 Web Worker memberi peringatan pada rencana sebelum render', () => {
-  const code = '<canvas></canvas><script>const c=document.querySelector("canvas"),x=c.getContext("2d");const src="setInterval(()=>{},1000)",u=URL.createObjectURL(new Blob([src],{type:"text/javascript"}));try{const w=new Worker(u);w.terminate()}catch(e){}window.motion={duration:2,setup(w,h){c.width=w;c.height=h},renderFrame(){x.fillRect(0,0,10,10)}}</script>';
-  const plan = estimatePlan('w05-worker', code);
-  ok(Array.isArray(plan.peringatan) && plan.peringatan.some((w) => w.includes('Web Worker terdeteksi')), JSON.stringify(plan));
-});
-
 test('W-04 crypto ikut seed: dua render identik, seed lain berbeda', () => {
   const acak = path.join(dir, 'acak.html');
   fs.writeFileSync(acak, '<canvas></canvas><script>const c=document.querySelector("canvas"),x=c.getContext("2d");const v=crypto.getRandomValues(new Uint32Array(32)),id=crypto.randomUUID();window.motion={duration:2,setup(w,h){c.width=w;c.height=h},renderFrame(t){x.fillStyle="#000";x.fillRect(0,0,c.width,c.height);x.fillStyle="#fff";v.forEach((n,i)=>x.fillRect(i*20,n%300,16,16));x.font="30px sans-serif";x.fillText(id,20,340)}}</script>');
@@ -132,19 +113,39 @@ test('W-04 crypto ikut seed: dua render identik, seed lain berbeda', () => {
   ok(a !== hasil('w04c', '8'), 'seed berbeda menghasilkan video yang sama');
 });
 
-test('W-03 CDN yang diblokir dilaporkan dan render dihentikan', () => {
-  const cdn = path.join(dir, 'cdn.html');
-  const url = 'https://cdn.invalid/three.min.js';
-  fs.writeFileSync(cdn, `<script src="${url}"></script><canvas></canvas><script>window.motion={duration:2,renderFrame(){}}</script>`);
-  const out = path.join(dir, 'w03-cdn-out');
-  const work = path.join(dir, 'w03-cdn-work');
-  fs.mkdirSync(out, { recursive: true });
-  const r = cp.spawnSync(bin, ['cli', cdn, '--res', '640x360', '--fps', '5', '--durasi', '2', '--worker', '1', '--out', out, '--kerja', work, '--cpu'], { encoding: 'utf8' });
-  const message = r.stdout + r.stderr;
-  ok(r.status !== 0, 'render CDN harus gagal');
-  ok(message.includes('Kode memuat berkas dari internet: ' + url), message);
-  ok(!fs.readdirSync(out).some((f) => f.endsWith('.mp4')), 'video akhir tetap dibuat padahal CDN diblokir');
-});
+// W-03 dan W-05: satu kode per kasus, dirender 1 detik.
+function short(name, html) {
+  const file = path.join(dir, name + '.html'), out = path.join(dir, name);
+  fs.writeFileSync(file, html);
+  const r = cp.spawnSync(bin, ['cli', file, '--res', '640x360', '--fps', '5', '--durasi', '1', '--cpu', '--out', out, '--kerja', out + '-kerja'], { encoding: 'utf8' });
+  return { status: r.status, text: r.stdout + r.stderr, done: fs.existsSync(out) && fs.readdirSync(out).some((f) => f.endsWith('.mp4')) };
+}
+const draw = (extra, body = '') => `<canvas></canvas>${extra}<script>const c=document.querySelector("canvas"),x=c.getContext("2d");window.motion={duration:1,setup(w,h){c.width=w;c.height=h},renderFrame(t){x.fillStyle="#123";x.fillRect(0,0,c.width,c.height);x.fillStyle="#fc0";x.fillRect(t*100,80,60,60);${body}}}</script>`;
+const CDN = 'https://cdnjs.cloudflare.com/ajax/libs';
+for (const [name, html, url] of [
+  ['w03-canvas', draw(`<script src="${CDN}/three.js/r128/three.min.js"></script>`), 'three.min.js'],
+  ['w03-gsap', `<div id="a">x</div><script src="${CDN}/gsap/3.12.2/gsap.min.js"></script><script>gsap.to("#a",{x:300,duration:1});</script>`, 'gsap.min.js'],
+  ['w03-font', draw('<link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto">'), 'fonts.googleapis.com'],
+  ['w03-fetch', draw('<script>fetch("https://example.com/data.json").catch(()=>{});</script>'), 'example.com'],
+  ['w03-nanti', draw('', 'if(t>0.7&&!window.z){window.z=new Image();z.src="https://example.com/akhir.png"}'), 'akhir.png'],
+]) {
+  test(`${name}: berkas dari internet menghentikan render dengan alamatnya`, () => {
+    const r = short(name, html);
+    ok(r.status !== 0 && !r.done && r.text.includes('Kode memuat berkas dari internet: https://') && r.text.includes(url), r.text);
+  });
+}
+for (const [name, html, word] of [
+  ['w05-worker', draw('<script>new Worker(URL.createObjectURL(new Blob(["setInterval(()=>0,9)"])));</script>'), 'Web Worker'],
+  ['w05-video', draw('<video></video>'), 'video atau audio'],
+  ['w05-audio', draw('<script>new Audio();</script>'), 'video atau audio'],
+  ['w05-nanti', draw('', 'if(t>0.5&&!window.a){window.a=new AudioContext()}'), 'video atau audio'],
+]) {
+  test(`${name}: diperingatkan sebelum frame pertama`, () => {
+    const r = short(name, html), at = r.text.indexOf('PERINGATAN: Kode memakai ' + word);
+    ok(r.status === 0 && at >= 0 && at < r.text.indexOf('SELESAI') && r.text.slice(r.text.indexOf('SELESAI')).includes(word), r.text);
+  });
+}
+test('W-05 kode biasa tidak diperingatkan', () => ok(!/PERINGATAN|tidak bisa dikendalikan/.test(reference.text), reference.text));
 
 test('S-01 cek satu file dari baris perintah', () => {
   const r = cp.spawnSync(bin, ['cli', '--cek', reference.video], { encoding: 'utf8' });

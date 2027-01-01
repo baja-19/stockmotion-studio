@@ -85,7 +85,7 @@ jobs:
           if (-not $ditolak) { throw 'Berkas dengan checksum salah tidak ditolak' }
           if (Test-Path "$env:RUNNER_TEMP\f04\bin\ffmpeg.exe") { throw 'ffmpeg.exe tetap dibuat' }
 
-      - name: W-02 unduhan putus, retry, checksum, dan cache
+      - name: W-02 unduhan terputus, dicoba ulang, dan cache
         if: steps.versi.outputs.buat == 'true'
         run: node tes/ffmpeg-download.test.js
 
@@ -137,23 +137,30 @@ jobs:
           7z a -tzip "$name.zip" "$name"
           sha256sum "$name.zip" > "$name.zip.sha256"
 
+      # W-16 memeriksa ZIP. W-17 memakai tes jendela native, bukan CDP port 9333.
       - name: W-16 uji ZIP hasil rilis
         if: steps.versi.outputs.buat == 'true'
-        shell: pwsh
+        timeout-minutes: 20
         env:
           V: ${{ steps.versi.outputs.v }}
+          SM_SKIP_W17: '1'
         run: |
-          $root = Join-Path $env:RUNNER_TEMP ("StockMotion ZIP Test with spaces-" + $env:GITHUB_RUN_ID + "-" + $env:GITHUB_RUN_ATTEMPT)
-          & .\tes\zip-smoke.ps1 -Version $env:V -DestinationRoot $root
+          name="StockMotion-Studio-v$V-windows-x64"
+          (cd dist && sha256sum -c "$name.zip.sha256")
+          folder="$RUNNER_TEMP/uji zip (1)"
+          7z x "dist/$name.zip" -o"$folder" > /dev/null
+          NODE_PATH="$(cygpath -w "$PWD/tes/node_modules")" node tes/zip.test.js "$folder/$name" "$V"
 
-      - name: W-17 uji jendela asli dari ZIP
+      - name: W-17 buka jendela Tauri dan verifikasi WebView2
         if: steps.versi.outputs.buat == 'true'
+        timeout-minutes: 2
         shell: pwsh
         env:
           V: ${{ steps.versi.outputs.v }}
         run: |
-          $root = Join-Path $env:RUNNER_TEMP ("StockMotion ZIP Test with spaces-" + $env:GITHUB_RUN_ID + "-" + $env:GITHUB_RUN_ATTEMPT)
-          $app = Join-Path $root ("StockMotion-Studio-v" + $env:V + "-windows-x64")
+          $name = "StockMotion-Studio-v$env:V-windows-x64"
+          $root = Join-Path $env:RUNNER_TEMP 'uji zip (1)'
+          $app = Join-Path $root $name
           & .\tes\window-smoke.ps1 -AppDirectory $app
 
       - name: Terbitkan rilis
@@ -168,9 +175,9 @@ jobs:
           ---
           Berkas ini **tidak ditandatangani**, jadi Windows SmartScreen bisa memberi peringatan.
 
-          **Diuji di runner GitHub** (Windows, tanpa GPU) pada commit ${GITHUB_SHA::7}: cargo test, tes render, antarmuka, parameter, dan kontras lulus.
+          **Diuji di runner GitHub** (Windows, tanpa GPU) pada commit ${GITHUB_SHA::7}: cargo test, tes render, antarmuka, parameter, kontras, render dari ZIP jadi, dan buka-tutup jendela asli lulus.
 
-          **Diuji di laptop:** berkas rilis ini belum diuji.
+          **Diuji di laptop:** berkas rilis ini belum diuji di laptop.
 
           Cara pakai: ekstrak ke folder baru, lalu klik dua kali JALANKAN.bat (FFmpeg diunduh saat pertama dipakai).
           EOF

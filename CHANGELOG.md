@@ -1,30 +1,27 @@
 # Catatan perubahan
 
-## Belum dirilis
+## 0.9.8 (1 Januari 2027)
+
+Rilis ini mengerjakan W-P0 di `docs/PRD-Windows.md`, kecuali uji di laptop (W-01). **Belum diuji di laptop.**
 
 ### Perubahan
-- Workflow `windows-validation.yml` menjalankan tes W-P0, Playwright Edge, ZIP, dan WebView2 pada setiap pull request menuju `main` (menunggu eksekusi CI pertama).
-- `BACA-DULU.md` menunjuk `docs/PRD-Windows.md` sebagai prioritas kerja; rencana lama di `PRD-UPGRADE.md` tetap dipertahankan dan ditunda.
-- `crypto.getRandomValues` dan `crypto.randomUUID` kini ikut seed, sehingga render bisa diulang (W-04).
+- Kode yang memuat berkas dari internet (CDN, Google Fonts, fetch) tidak lagi selesai diam-diam: alamatnya disebut di pratinjau dan render dihentikan (W-03).
+- Web Worker, video, dan audio diperingatkan di pratinjau, dan ditanyakan dulu sebelum masuk antrean (W-05).
+- `crypto.getRandomValues` dan `crypto.randomUUID` ikut seed, sehingga render bisa diulang (W-04).
 - Unduhan FFmpeg menampilkan kemajuan, dicoba ulang 3 kali, dan disimpan di `%LOCALAPPDATA%\StockMotion` agar versi baru tidak mengunduh ulang (W-02).
-- Runtime mendeteksi kegagalan pemuatan sumber eksternal, melaporkan URL CDN di pratinjau, dan menolak render sebelum frame dibuat (W-03).
-- Pratinjau dan rencana render memberi peringatan sebelum render bila memakai Web Worker atau elemen video/audio yang jamnya tidak dikendalikan (W-05).
+- Sebelum rilis terbit, ZIP jadi diekstrak dan contoh dirender di runner Windows (W-16). Tes W-17 lama berbasis CDP port 9333 gagal di runner; penggantinya memeriksa jendela native WRY_WEBVIEW dan proses WebView2, dan menunggu hasil CI.
 
-### Hasil uji (laptop Windows 11, 2 inti, GPU AMD)
-- W-02: `node tes/ffmpeg-download.test.js` lulus 4/4 di Windows PowerShell 5.1; koneksi diputus pada server uji, tiga percobaan gagal dibersihkan, eksekusi berikutnya pulih, folder aplikasi baru memakai cache, dan checksum salah ditolak.
-- Unduhan nyata FFmpeg/FFprobe b6.1.1 dari GitHub lulus checksum; total gzip 59.1 MB. Kedua executable berhasil diekstrak dan menampilkan versi 6.1.1.
-- `cargo build --release --locked` dan `cargo test --release --locked` berhasil di Windows; unit test Rust 44/44 lulus.
-- `node tes/render.test.js` lulus 15/15 di Windows; mencakup W-03 (CDN ditolak dan URL dilaporkan, tanpa MP4 akhir), W-04 (seed sama identik, seed berbeda menghasilkan hasil berbeda), serta W-05 (video/audio dan Web Worker muncul di peringatan rencana sebelum render), selain uji jeda/lanjut, pemulihan worker, GPU/CPU, dan disk.
-- W-01 otomatis di laptop lulus untuk K-01 (1080p30, 10 detik, 156 detik), render 4K60 10 detik (engine 202,8 detik; wall-clock 230,56 detik termasuk startup), perbandingan AMD/CPU, fallback CPU, dan Recycle Bin. Laporan anonim dan daftar uji manual yang tersisa ada di `hasil-uji/`.
-- Pengukuran W-08 pada adegan 1080p30 8 detik: h264_amf 78 detik/7,1 MB/SSIM 0,9951; libx264 95 detik/3,0 MB/SSIM 0,9955. AMD sekitar 17,9% lebih cepat dengan penurunan SSIM 0,0004; baru terbukti pada adegan dan laptop ini.
-- W-16 lulus lokal di Windows: ZIP paket diperiksa SHA-256, diekstrak ke folder dengan spasi, FFmpeg dari skrip dalam ZIP berjalan, dan `StockMotion.exe cli` merender `contoh/gelombang.html` menjadi 640×360, 10 frame.
-- W-17 lulus lokal di Windows: aplikasi dari folder hasil ekstraksi membuka jendela `StockMotion Studio 0.9.7`, memiliki child control `WRY_WEBVIEW`, memulai proses browser dan renderer WebView2, lalu menutup normal.
-- Tes pratinjau W-03 dan W-05 ditambahkan ke `tes/ui.test.js`; belum dijalankan lokal karena Playwright tidak tersedia dan tidak dipasang.
+### Hasil uji (Linux, 2 inti, tanpa GPU, encoder CPU)
+- cargo test 44/44, tes render 22/22, tes antarmuka 27/27, parameter dan kontras lulus.
+- Hasil uji di runner GitHub Windows ada di bagian bawah catatan rilis. Di sana juga diuji unduhan FFmpeg yang diputus di tengah (server lokal).
 
-### Belum diuji
-- Internet yang benar-benar putus di tengah unduhan (W-02 diuji dengan server lokal yang memutus koneksi).
-- Tes Playwright W-03/W-05 dan workflow W-16/W-17 pada runner GitHub Windows; tes UI lokal belum bisa dijalankan tanpa Playwright.
-- Uji pemakaian manual pemilik (W-01): jalankan `JALANKAN.bat`, render, jeda, tutup, buka, dan lanjut dari jendela aplikasi.
+### Uji laptop pada v0.9.7, bukan rilis ini
+Dicatat oleh sesi ChatGPT di `hasil-uji/`, tidak saya verifikasi: semua uji otomatis lulus di Athlon 3050U (K-01, K-04, K-05, 4K60 10 detik lewat baris perintah). Uji lewat jendela aplikasi belum dilakukan.
+
+### Belum diuji atau belum ditangani
+- Laptop pemilik (W-01) dengan rilis ini: jendela, render, jeda, tutup, lanjut.
+- Internet asli yang putus di tengah unduhan FFmpeg.
+- Gambar bergerak (GIF, APNG, WebP) di elemen `<img>` belum diperiksa dan belum diperingatkan.
 
 ## 0.9.7 (31 Desember 2026)
 

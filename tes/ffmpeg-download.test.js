@@ -13,6 +13,8 @@ if (process.platform !== 'win32') {
   process.exit(0);
 }
 
+// Windows PowerShell 5.1 gagal memuat Get-FileHash bila mewarisi PSModulePath milik PowerShell 7; klik ganda tidak mewarisinya.
+for (const k of Object.keys(process.env)) if (k.toLowerCase() === 'psmodulepath') delete process.env[k];
 const root = path.join(__dirname, '..');
 const source = fs.readFileSync(path.join(root, 'ambil-ffmpeg.ps1'), 'utf8');
 const assert = (condition, message) => {
