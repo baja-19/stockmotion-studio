@@ -137,6 +137,11 @@ class Uji(unittest.TestCase):
         t = massal.ukur_paralel(d / "proyek", d / "u", {"TIRUAN_DIR": str(d)}, daftar=(1, 2), biner=str(d / "tiruan"))
         self.assertEqual([(x["paralel"], x["puncak"], x["gagal"]) for x in t], [(1, 1, 0), (2, 2, 0)])
 
+    def test_S05_draf_berlabel(self):
+        h, _ = batch("biasa", draf=True, timpa={"res": "3840x2160", "fps": 60})
+        self.assertEqual((h["job"]["j0"]["mode"], h["job"]["j0"]["total"]), ("DRAF", 300))
+        self.assertIn("DRAF", (Path(h["folder"]) / "laporan.csv").read_text())
+
 
 if __name__ == "__main__":
     unittest.main()
