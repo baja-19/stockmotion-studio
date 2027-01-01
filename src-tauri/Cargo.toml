@@ -1,29 +1,33 @@
 [package]
 name = "stockmotion"
-version = "0.9.9"
+version = "0.10.0"
 edition = "2021"
 publish = false
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "2", features = [], optional = true }
 
 [dependencies]
-tauri = { version = "2", features = [] }
-tauri-plugin-dialog = "2"
+tauri = { version = "2", features = [], optional = true }
+tauri-plugin-dialog = { version = "2", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tungstenite = "0.24"
 tiny_http = "0.12"
 base64 = "0.22"
-rusqlite = { version = "0.41", features = ["bundled"] }
+rusqlite = { version = "0.41", features = ["bundled"], optional = true }
 sysinfo = "0.32"
 trash = "5"
-dirs = "5"
-ureq = { version = "2", features = ["json"] }
+dirs = { version = "5", optional = true }
+ureq = { version = "2", features = ["json"], optional = true }
 
 [features]
-default = ["custom-protocol"]
-custom-protocol = ["tauri/custom-protocol"]
+default = ["app", "custom-protocol"]
+# Aplikasi desktop. Tanpa fitur ini (--no-default-features) yang dibangun hanya mesin render baris perintah.
+app = ["dep:tauri", "dep:tauri-build", "dep:tauri-plugin-dialog", "dep:rusqlite", "dep:dirs", "dep:ureq"]
+custom-protocol = ["app", "tauri/custom-protocol"]
+# Nama build mesin render Linux: --no-default-features --features cli
+cli = []
 
 [profile.release]
 lto = "thin"

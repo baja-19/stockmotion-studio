@@ -1,6 +1,10 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(all(not(debug_assertions), feature = "app"), windows_subsystem = "windows")]
+// Mesin tanpa aplikasi tidak memakai sebagian fungsi.
+#![cfg_attr(not(feature = "app"), allow(dead_code))]
+#[cfg(feature = "app")]
 mod app;
 mod browser;
+#[cfg(feature = "app")]
 mod db;
 mod engine;
 mod ffmpeg;
@@ -8,19 +12,34 @@ mod backend;
 mod monitor;
 mod pdh;
 mod server;
+#[cfg(feature = "app")]
 mod studio;
+#[cfg(feature = "app")]
 mod v5;
 mod check;
 mod baseline;
 mod uji;
 mod quality;
+#[cfg(feature = "app")]
 mod win;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(|a| a == "cli").unwrap_or(false) { std::process::exit(cli(&args[1..])); }
+    #[cfg(feature = "app")]
     app::run();
+    #[cfg(not(feature = "app"))]
+    {
+        eprintln!("Ini mesin render tanpa tampilan. Pakai: stockmotion cli animasi.html --res 1920x1080 --fps 30 --durasi 10");
+        std::process::exit(2);
+    }
 }
+
+/// Satu objek JSON per baris untuk program lain (--json). "tipe": mulai, progres, peringatan, selesai, dijeda, galat.
+fn emit(line: serde_json::Value) { println!("{line}"); }
+
+/// Galat dari isi kode akan berulang; galat lain (browser, encoder, disk) layak dicoba ulang.
+fn retryable(message: &str) -> bool { !message.starts_with("Kode ") }
 
 /// P-09: render adegan tetap, catat waktunya, dan gagal bila lebih lambat 20% dari acuan.
 fn measure(a: &[String]) -> Result<(), String> {
@@ -77,6 +96,9 @@ fn cli(a: &[String]) -> i32 {
     }
     let opt = |k: &str, d: &str| a.iter().position(|x| x == &format!("--{k}")).and_then(|i| a.get(i + 1)).cloned().unwrap_or_else(|| d.to_string());
     let has = |k: &str| a.iter().any(|x| x == &format!("--{k}"));
+    let json = has("json");
+    // true setelah setelan dan berkas diterima; galat sebelum itu tidak akan hilang bila diulang.
+    let accepted = std::cell::Cell::new(false);
     let go = || -> Result<(), String> {
         let file = a.first().ok_or("Pakai: stockmotion cli animasi.html --res 1920x1080 --fps 30 --durasi 10 --format mp4-h264")?;
         let res = opt("res", "1920x1080");
@@ -87,8 +109,10 @@ fn cli(a: &[String]) -> i32 {
             fps: opt("fps", "30").parse().map_err(|_| "fps salah")?, duration: opt("durasi", "10").parse().map_err(|_| "durasi salah")?, seed: opt("seed", "1").parse().unwrap_or(1),
             format: opt("format", "mp4-h264"), preset: opt("preset", "bebas"), gpu: !has("cpu"), supersample: has("supersample"), subframes: opt("blur", "1").parse().unwrap_or(1),
             dither: has("dither"), alpha: has("alpha"), fast: !has("presisi"), workers: opt("worker", "0").parse().unwrap_or(0), mode: opt("mode", "seimbang"),
-            range_from: opt("dari", "0").parse().unwrap_or(0.0), range_to: opt("sampai", "0").parse().unwrap_or(0.0), speed: opt("speed", "1").parse().unwrap_or(1.0), ..Default::default()
+            range_from: opt("dari", "0").parse().unwrap_or(0.0), range_to: opt("sampai", "0").parse().unwrap_or(0.0), speed: opt("speed", "1").parse().unwrap_or(1.0), threads: opt("thread", "0").parse().map_err(|_| "thread salah")?, ..Default::default()
         };
+        engine::normalize(&st)?;
+        accepted.set(true);
         let local = server::Local::start()?;
         if has("estimasi") { let p = engine::estimate(&local, &st)?; println!("{}", serde_json::json!({"frame": p.frames, "detik": p.seconds, "byte": p.bytes, "worker": p.workers, "encoder": p.encoder, "berurutan": p.sequential, "peringatan": p.warnings})); return Ok(()); }
         if has("periksa") { println!("{}", serde_json::to_string(&quality::analyze(std::path::Path::new(&opt("periksa", "")))?).unwrap()); return Ok(()); }
@@ -97,15 +121,34 @@ fn cli(a: &[String]) -> i32 {
         let stop: u64 = opt("jeda-di", "0").parse().unwrap_or(0);
         let work = std::path::PathBuf::from(opt("kerja", &std::env::temp_dir().join(format!("sm-cli-{}", std::process::id())).to_string_lossy()));
         let c2 = ctl.clone();
+        // Terakhir kali baris progres JSON dicetak; None = baris "mulai" belum dicetak.
+        let last = std::sync::Mutex::new(None::<std::time::Instant>);
         let r = backend::RenderBackend::render(&backend::LocalBackend(&local), &st, &work, &ctl, &|p| {
             if stop > 0 && p.done >= stop { c2.pause.store(true, std::sync::atomic::Ordering::SeqCst); }
+            if json {
+                let mut at = last.lock().unwrap();
+                if at.is_none() {
+                    emit(serde_json::json!({"tipe": "mulai", "total_frame": p.total, "encoder": p.encoder, "renderer": p.renderer, "worker": p.workers}));
+                    for w in &p.warnings { emit(serde_json::json!({"tipe": "peringatan", "pesan": w})); }
+                }
+                if at.is_none_or(|t| p.done == p.total || t.elapsed().as_secs_f64() >= 1.0) {
+                    *at = Some(std::time::Instant::now());
+                    emit(serde_json::json!({"tipe": "progres", "frame": p.done, "total": p.total, "fps": p.fps, "sisa_detik": p.eta}));
+                }
+                return;
+            }
             if p.done == 0 { for w in p.warnings.iter().filter(|w| w.contains("tidak bisa dikendalikan")) { println!("PERINGATAN: {w}"); } }
             if p.done % 60 == 0 || p.done == p.total || p.done == p.total / 10 { println!("{}/{} {:.2} fps sisa {:.0} dtk ({} worker)", p.done, p.total, p.fps, p.eta, p.workers); }
         }, None)?;
-        match r { Some(o) => println!("SELESAI {} | {} | {:.1} dtk", o.path.display(), o.info, o.seconds), None => println!("DIJEDA") }
+        match r {
+            Some(o) if json => emit(serde_json::json!({"tipe": "selesai", "path": o.path.to_string_lossy(), "detik": o.seconds, "info": o.info})),
+            Some(o) => println!("SELESAI {} | {} | {:.1} dtk", o.path.display(), o.info, o.seconds),
+            None if json => emit(serde_json::json!({"tipe": "dijeda"})),
+            None => println!("DIJEDA"),
+        }
         Ok(())
     };
-    let code = match go() { Ok(()) => 0, Err(e) => { eprintln!("{e}"); 1 } };
+    let code = match go() { Ok(()) => 0, Err(e) => { if json { emit(serde_json::json!({"tipe": "galat", "pesan": e, "bisa_diulang": accepted.get() && retryable(&e)})); } eprintln!("{e}"); 1 } };
     browser::drain();
     code
 }

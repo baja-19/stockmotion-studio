@@ -1,5 +1,6 @@
 //! Perintah Tauri dan antrean render.
 use crate::backend::{LocalBackend, RenderBackend};
+use crate::check::recycle;
 use crate::db::{Asset, Db, Job};
 use crate::engine::{self, Control, Settings};
 use crate::ffmpeg::{self, s};
@@ -272,11 +273,6 @@ fn asset_rename(app: S, id: i64, name: String) -> Result<(), String> {
     if new.exists() { return Err("Nama itu sudah dipakai".into()); }
     std::fs::rename(&old, &new).map_err(|e| e.to_string())?;
     app.db.rename(id, &new.file_name().unwrap().to_string_lossy(), &new.to_string_lossy())
-}
-/// Pindahkan ke Recycle Bin; tidak pernah menghapus permanen.
-pub fn recycle(path: &std::path::Path) -> Result<(), String> {
-    if path.exists() { trash::delete(path).map_err(|e| format!("Tidak bisa dipindahkan ke Recycle Bin: {e}"))?; }
-    Ok(())
 }
 #[tauri::command]
 fn asset_delete(app: S, id: i64) -> Result<(), String> {

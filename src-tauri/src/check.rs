@@ -56,6 +56,12 @@ pub fn judge(f: &Facts, q: &Report) -> Verdict {
     Verdict { state: items.iter().map(|i| i.state).max().unwrap_or(State::Lulus), items }
 }
 
+/// Pindahkan ke Recycle Bin; tidak pernah menghapus permanen.
+pub fn recycle(path: &Path) -> Result<(), String> {
+    if path.exists() { trash::delete(path).map_err(|e| format!("Tidak bisa dipindahkan ke Recycle Bin: {e}"))?; }
+    Ok(())
+}
+
 pub fn probe(path: &Path) -> Result<Facts, String> {
     let mut a = s(&["-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries", "stream=codec_name,width,height,r_frame_rate,nb_read_packets:format=duration,size", "-of", "json"]);
     a.push(path.to_string_lossy().into_owned());

@@ -60,6 +60,12 @@ fn gpu_flags(software: bool) -> &'static [&'static str] {
     else { &["--enable-gpu", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] }
 }
 
+/// Flag Chrome tambahan dari SM_BROWSER_ARGS (dipisah spasi), misalnya Vulkan di Colab.
+/// Diabaikan pada mode CPU Only.
+fn extra_flags(software: bool, value: &str) -> Vec<String> {
+    if software { vec![] } else { value.split_whitespace().filter(|f| f.starts_with("--")).map(String::from).collect() }
+}
+
 fn errors(v: &Value) -> Result<(), String> {
     let list: Vec<&str> = v.as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect()).unwrap_or_default();
     if list.is_empty() { Ok(()) } else { Err(format!("Kode error: {}", list.join(" | "))) }
@@ -98,6 +104,7 @@ impl Worker {
             "--force-color-profile=srgb", "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
             "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "--disable-background-networking", "--no-proxy-server", "--disable-component-update"]);
         cmd.args(gpu_flags(software));
+        cmd.args(extra_flags(software, &std::env::var("SM_BROWSER_ARGS").unwrap_or_default()));
         if std::env::var("SM_NO_SANDBOX").is_ok() { cmd.arg("--no-sandbox"); }
         cmd.arg(format!("--user-data-dir={}", profile.display())).arg("about:blank").stdout(Stdio::null()).stderr(Stdio::piped());
         let mut child = quiet(&mut cmd).spawn().map_err(|e| format!("Gagal menjalankan browser: {e}"))?;
@@ -226,5 +233,9 @@ mod tes_mode_gambar {
     #[test] fn cpu_only_tanpa_gpu() {
         assert!(super::gpu_flags(true).contains(&"--disable-gpu") && !super::gpu_flags(true).contains(&"--enable-gpu"));
         assert!(super::gpu_flags(false).contains(&"--enable-gpu"));
+    }
+    #[test] fn flag_tambahan_hanya_saat_memakai_gpu() {
+        assert_eq!(super::extra_flags(false, " --use-angle=vulkan  file.html --enable-features=Vulkan "), ["--use-angle=vulkan", "--enable-features=Vulkan"]);
+        assert!(super::extra_flags(true, "--use-angle=vulkan").is_empty() && super::extra_flags(false, "").is_empty());
     }
 }

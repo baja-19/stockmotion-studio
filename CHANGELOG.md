@@ -1,5 +1,16 @@
 # Catatan perubahan
 
+## 0.10.0 (1 Januari 2027)
+
+Tahap 1 dari `docs/PRD-Colab-Massal.md` (CB-01 sampai CB-06). **Belum diuji di laptop, dan kecepatannya dengan GPU di Colab belum diukur.**
+
+- Mesin render Linux tanpa Tauri (`--no-default-features --features cli`), dirilis sebagai `stockmotion-linux-x64` dengan SHA-256.
+- `cli --json` (satu objek per baris) dan `--thread` (batas thread encoder). Keluaran tanpa `--json` tidak berubah.
+- `SM_BROWSER_ARGS` menambah flag Chrome, dipakai Colab untuk menggambar dengan GPU. Diabaikan pada mode CPU.
+- Mesin render Linux: batas worker mengikuti jumlah inti. Aplikasi Windows tetap 6 (mode maksimal) dan 8 (manual).
+- Notebook Colab mengunduh rilis, memeriksa checksum, dan mengukur render dengan GPU. Tidak perlu kompilasi.
+- Belum ada: form unggah, antrean massal, gambar loading, dan lanjut setelah sesi putus (CB-07 sampai CB-10).
+
 ## 0.9.9 (1 Januari 2027)
 
 Bagian awal PRD multi-backend. **Colab belum tersedia** Kode sumber lulus tes di laptop Windows pemilik (45 tes Rust, tes render, tes antarmuka).

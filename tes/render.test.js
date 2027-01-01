@@ -152,6 +152,27 @@ test('S-01 cek satu file dari baris perintah', () => {
   ok(r.status === 1 && /GAGAL\s+Resolusi\s+640×360/.test(r.stdout) && /LULUS\s+Jumlah frame\s+80 dari 80/.test(r.stdout) && r.stdout.includes('HASIL: Gagal'), r.stdout);
 });
 
+// CB-03: satu objek JSON per baris, untuk pengendali di Colab.
+const lines = (r) => r.stdout.trim().split('\n').map((l) => JSON.parse(l));
+const cli = (file, ...extra) => cp.spawnSync(bin, ['cli', file, '--res', '640x360', '--fps', '10', '--durasi', '2', '--cpu', '--out', path.join(dir, 'json'), ...extra], { encoding: 'utf8' });
+test('CB-03 --json: mulai, progres, selesai', () => {
+  fs.mkdirSync(path.join(dir, 'json'), { recursive: true });
+  const r = cli(code, '--json', '--thread', '1');
+  ok(r.status === 0, r.stdout + r.stderr);
+  const all = lines(r), first = all[0], last = all[all.length - 1];
+  ok(first.tipe === 'mulai' && first.total_frame === 20 && first.worker >= 1 && first.encoder && first.renderer, r.stdout);
+  ok(all.some((l) => l.tipe === 'progres' && l.frame === 20 && l.total === 20 && 'fps' in l && 'sisa_detik' in l), r.stdout);
+  ok(last.tipe === 'selesai' && fs.existsSync(last.path) && last.detik > 0, r.stdout);
+});
+test('CB-03 --json: galat kode tidak diulang, berkas hilang tidak diulang', () => {
+  const bad = path.join(dir, 'rusak.html');
+  fs.writeFileSync(bad, '<script>window.motion={duration:1,setup(){},renderFrame(){ tidakAda(); }}</script>');
+  for (const file of [bad, path.join(dir, 'tidak-ada.html')]) {
+    const r = cli(file, '--json'), last = lines(r).pop();
+    ok(r.status === 1 && last.tipe === 'galat' && last.pesan && last.bisa_diulang === false, r.stdout + r.stderr);
+  }
+});
+
 fs.rmSync(dir, { recursive: true, force: true });
 console.log(failed ? `\n${failed} gagal` : '\nsemua lulus');
 process.exit(failed ? 1 : 0);

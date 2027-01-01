@@ -44,7 +44,7 @@ pub fn recycle_and_restore(dir: &Path) -> Result<String, String> {
     let file = std::fs::canonicalize(&file).map_err(|e| e.to_string())?;
     // Windows mengembalikan bentuk \\?\C:\..., sedangkan Recycle Bin mencatat C:\...
     let file = PathBuf::from(file.to_string_lossy().trim_start_matches(r"\\?\").to_string());
-    crate::app::recycle(&file)?;
+    crate::check::recycle(&file)?;
     if file.exists() { return Err("file masih ada setelah dihapus".into()); }
     let found: Vec<_> = trash::os_limited::list().map_err(|e| e.to_string())?.into_iter().filter(|i| i.name == name.as_str()).collect();
     if found.is_empty() { return Err("file tidak ditemukan di Recycle Bin".into()); }

@@ -20,10 +20,12 @@ pub struct Settings {
     pub project_dir: String,
     /// Klip cerita: awal dan akhir sengaja berbeda, jadi sambungan loop tidak dinilai.
     pub not_loop: bool,
+    /// Batas thread encoder FFmpeg; 0 = biarkan FFmpeg memilih.
+    pub threads: u32,
 }
 impl Default for Settings {
     fn default() -> Self { Settings { code: String::new(), name: "video".into(), out_dir: ".".into(), width: 1920, height: 1080, fps: 30.0, duration: 10.0, seed: 1,
-        format: "mp4-h264".into(), preset: "bebas".into(), gpu: true, supersample: false, subframes: 1, dither: false, ai_code: true, alpha: false, mode: "seimbang".into(), fast: true, range_from: 0.0, range_to: 0.0, workers: 0, speed: 1.0, project_dir: String::new(), not_loop: false } }
+        format: "mp4-h264".into(), preset: "bebas".into(), gpu: true, supersample: false, subframes: 1, dither: false, ai_code: true, alpha: false, mode: "seimbang".into(), fast: true, range_from: 0.0, range_to: 0.0, workers: 0, speed: 1.0, project_dir: String::new(), not_loop: false, threads: 0 } }
 }
 
 /// (wadah, codec, ekstensi)
@@ -95,6 +97,7 @@ pub fn encode_args(st: &Settings, encoder: &str, frames: u64, sub: u32, out: &Pa
         _ => s(&["-pix_fmt", if st.alpha { "bgra" } else { "bgr0" }]),
     });
     if !lossless { a.extend(s(&["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"])); }
+    if st.threads > 0 { a.extend(s(&["-threads", &st.threads.to_string()])); }
     a.extend(s(&["-r", &rate(st.fps), "-frames:v", &frames.to_string(), "-an"]));
     a.push(out.to_string_lossy().into_owned());
     a
@@ -120,14 +123,16 @@ pub fn frame_range(st: &Settings) -> (u64, u64) {
 }
 
 pub fn auto_workers(st: &Settings) -> u32 {
-    if st.workers > 0 { return st.workers.min(8); }
     let cores = std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(2);
+    // Aplikasi desktop dibatasi agar laptop tetap bisa dipakai; mesin render Linux mengikuti jumlah inti.
+    let cap = |desktop: u32| if cfg!(feature = "app") { desktop } else { cores.max(desktop) };
+    if st.workers > 0 { return st.workers.min(cap(8)); }
     let mut sys = sysinfo::System::new();
     sys.refresh_memory();
     let px = st.width as f64 * st.height as f64 * if st.supersample { 4.0 } else { 1.0 };
     let per = 0.5e9 + px * 60.0;
     let by_ram = ((sys.available_memory() as f64 * 0.7 / per) as u32).max(1);
-    let by_mode = match st.mode.as_str() { "hemat" => 1, "maksimal" => (cores / 2).clamp(1, 6), _ => (cores / 4).clamp(1, 3) };
+    let by_mode = match st.mode.as_str() { "hemat" => 1, "maksimal" => (cores / 2).clamp(1, cap(6)), _ => (cores / 4).clamp(1, 3) };
     by_mode.min(by_ram)
 }
 
@@ -353,14 +358,16 @@ pub struct Progress { pub done: u64, pub total: u64, pub fps: f64, pub elapsed: 
     /// Keterangan untuk kartu job: encoder, cara gambar, dan peringatan dari kalibrasi.
     pub encoder: String, pub sequential: bool, pub warnings: Vec<String>,
     /// false selama sisa waktu masih perkiraan awal dari kalibrasi, belum dari laju render.
-    pub measured: bool }
+    pub measured: bool,
+    /// Nama perangkat yang menggambar frame menurut browser.
+    pub renderer: String }
 
 pub struct Output { pub path: PathBuf, pub info: String, pub seconds: f64,
     /// Lama tiap tahap dalam detik.
     pub phases: Vec<(&'static str, f64)> }
 
 #[derive(Serialize, Deserialize)]
-struct Fixed { encoder: String, sequential: bool, workers: u32, stages: String, segment: u64, samples: Vec<(u64, f64)>,
+struct Fixed { #[serde(default)] renderer: String, encoder: String, sequential: bool, workers: u32, stages: String, segment: u64, samples: Vec<(u64, f64)>,
     /// Potongan dibuat dengan encoder GPU.
     #[serde(default)] gpu: bool,
     #[serde(default)] warnings: Vec<String>,
@@ -496,7 +503,7 @@ pub fn render(local: &Local, raw: &Settings, work: &Path, ctl: &Arc<Control>, pr
                 Err(e) => return Err(e),
             } };
             if ctl.stop() { return Ok(None); }
-            let f = Fixed { disk: p.disk, gpu: hardware(&p.encoder) || gpu_fail_at.is_some(), encoder: p.encoder, warnings: p.warnings, sequential: p.sequential, workers: p.workers, stages: format!("{} · GPU gambar: {}", p.stages, p.gpu_renderer), segment: (st.fps * 2.0).round().max(1.0) as u64, samples: p.samples };
+            let f = Fixed { renderer: p.gpu_renderer.clone(), disk: p.disk, gpu: hardware(&p.encoder) || gpu_fail_at.is_some(), encoder: p.encoder, warnings: p.warnings, sequential: p.sequential, workers: p.workers, stages: format!("{} · GPU gambar: {}", p.stages, p.gpu_renderer), segment: (st.fps * 2.0).round().max(1.0) as u64, samples: p.samples };
             fs::write(&fixed_file, serde_json::to_string(&f).unwrap()).map_err(|e| e.to_string())?;
             f
         }
@@ -528,7 +535,7 @@ pub fn render(local: &Local, raw: &Settings, work: &Path, ctl: &Arc<Control>, pr
     let sp = spec(local, &id, &st);
     let retried = AtomicU64::new(0);
     let report = |done: u64, fps: f64, elapsed: f64, remaining: f64, measured: bool| Progress { done, total, fps, elapsed, eta: left_over(remaining, done, total), workers, encoder: fixed.encoder.clone(), sequential: fixed.sequential, warnings: fixed.warnings.clone(),
-        measured };
+        measured, renderer: fixed.renderer.clone() };
     let run = || -> Result<(), String> {
         let mut worker: Option<(Worker, u64)> = None; // worker dan frame yang sudah dilangkahinya
         loop {
