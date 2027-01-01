@@ -8,6 +8,20 @@ BAWAAN = dict(res="1920x1080", fps=30, durasi=10, format="mp4-h264", preset="ado
 EXT = {"mp4-h264": "mp4", "mp4-hevc": "mp4", "mov-prores": "mov", "webm-vp9": "webm"}
 
 
+def catat_galat(r, percobaan, pesan):
+    """Simpan galat setiap percobaan tanpa menghapus galat pertama."""
+    pesan = str(pesan or "Tidak ada pesan galat").strip()
+    item = {
+        "percobaan": int(percobaan),
+        "waktu": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "galat": pesan,
+    }
+    r.setdefault("riwayat_galat", []).append(item)
+    if not r.get("galat_pertama"):
+        r["galat_pertama"] = pesan
+
+
+
 def ekstrak(zip_path, tujuan):
     """Buka ZIP; tolak path yang keluar folder dan isi lebih dari 500 MB."""
     akar = Path(tujuan).resolve()
@@ -89,17 +103,27 @@ def waktu(detik):
 
 
 def tampilan(s, gif=None):
-    """HTML gambar loading, progres batch, dan perkiraan sisa waktu."""
+    """HTML gambar loading, progres batch, perkiraan sisa waktu, dan alasan perubahan paralel."""
     gambar = (f'<img src="data:image/gif;base64,{gif}" width="64">' if gif else
               '<div style="width:48px;height:48px;border:6px solid #ccc;border-top-color:#1a73e8;border-radius:50%;animation:p 1s linear infinite"></div>')
     if s["akhir"]:
         gambar = "<b>Selesai</b>"
-    baris = "".join(f"<tr><td>{html.escape(i)}</td><td>{r['status']}</td><td>{r['frame']}/{r['total']}</td><td>{html.escape(r.get('error', ''))[:120]}</td></tr>"
-                    for i, r in s["job"].items())
+    baris = "".join(
+        f"<tr><td>{html.escape(i)}</td><td>{html.escape(str(r['status']))}</td><td>{r['frame']}/{r['total']}</td>"
+        f"<td>{html.escape(str(r.get('error') or r.get('galat_pertama', '')))[:240]}</td></tr>"
+        for i, r in s["job"].items()
+    )
+    perubahan = "".join(
+        f"<li>{html.escape(str(e.get('waktu', '')))} — {e.get('dari')} → {e.get('ke')}: "
+        f"{html.escape(str(e.get('alasan', 'Alasan tidak tersedia')))}</li>"
+        for e in s.get("perubahan_paralel", [])
+    )
+    riwayat = (f'<details><summary>Riwayat perubahan jumlah serentak ({len(s.get("perubahan_paralel", []))})</summary><ul>{perubahan}</ul></details>'
+               if perubahan else "")
     sisa = "menghitung..." if s["sisa"] is None else waktu(s["sisa"])
     return (f'<style>@keyframes p{{to{{transform:rotate(360deg)}}}}</style>{gambar}<h3>{html.escape(s["nama"])}: {s["persen"]:.0f}%</h3>'
             f'<progress value="{s["persen"]}" max="100" style="width:100%"></progress><p>Berjalan {waktu(s["lama"])} | Sisa sekitar {sisa} | {s["paralel"]} job serentak</p>'
-            f'<table><tr><th>Job</th><th>Status</th><th>Frame</th><th>Catatan</th></tr>{baris}</table>')
+            f'<table><tr><th>Job</th><th>Status</th><th>Frame</th><th>Catatan / galat pertama</th></tr>{baris}</table>{riwayat}')
 
 
 def argumen(job, berkas, out, kerja, thread, sendiri):
@@ -123,23 +147,37 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
     if prefix:  # pengguna biasa harus bisa menulis hasil
         subprocess.run(["chown", "-R", "sm:sm", str(akar), str(proyek)], check=True)
     try:
-        lama = json.loads((akar / "status.json").read_text())["job"]
-    except (OSError, ValueError, KeyError):
-        lama = {}
+        data_lama = json.loads((akar / "status.json").read_text())
+        lama = data_lama.get("job", {})
+        perubahan_paralel = list(data_lama.get("perubahan_paralel", []))
+    except (OSError, ValueError, KeyError, TypeError):
+        lama, perubahan_paralel = {}, []
     status = {}
     for j in jobs:
         k = kunci(proyek, j, penanda)
-        r = lama.get(j["id"], {})
-        jadi = r.get("status") == "selesai" and r.get("kunci") == k and (akar / "video" / f"{j['id']}.{EXT[j['format']]}").exists()
+        r = dict(lama.get(j["id"], {}))
+        cocok = r.get("kunci") == k
+        jadi = cocok and r.get("status") == "selesai" and (akar / "video" / f"{j['id']}.{EXT[j['format']]}").exists()
         total = round(j["durasi"] * j["fps"])
-        status[j["id"]] = r if jadi else dict(status="antre", kunci=k, percobaan=0, frame=0, total=total)
+        if jadi:
+            status[j["id"]] = r
+        else:
+            if not cocok:
+                r = {}
+            r.update(
+                status="antre", kunci=k, frame=0, total=total,
+                percobaan=int(r.get("percobaan", 0)),
+                riwayat_galat=list(r.get("riwayat_galat", [])),
+                galat_pertama=r.get("galat_pertama", ""),
+            )
+            status[j["id"]] = r
     antre = sorted((j for j in jobs if status[j["id"]]["status"] != "selesai"), key=lambda j: (j["prioritas"], -j["durasi"] * j["fps"] * eval_luas(j)))
     J = paralel or jumlah_paralel(max(1, len(antre)))
     batas, mulai, dilewati = [J], time.time(), sum(r["frame"] for r in status.values())
     kunci_data = threading.Lock()
 
     def simpan():
-        (akar / "status.tmp").write_text(json.dumps(dict(nama_batch=nama, versi_app=TAG, job=status), indent=1))
+        (akar / "status.tmp").write_text(json.dumps(dict(nama_batch=nama, versi_app=TAG, perubahan_paralel=perubahan_paralel, job=status), indent=1))
         os.replace(akar / "status.tmp", akar / "status.json")
 
     def ringkasan(akhir=False):
@@ -149,6 +187,7 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
             baru, lewat = beres - dilewati, time.time() - mulai
             sisa = (total - beres) / (baru / lewat) if baru > 0 else None
             return dict(nama=nama, persen=100 * beres / total, lama=lewat, sisa=0 if akhir else sisa, paralel=batas[0], akhir=akhir,
+                        perubahan_paralel=[dict(e) for e in perubahan_paralel],
                         job={i: dict(r) for i, r in status.items()})
 
     def satu(j):
@@ -200,10 +239,21 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
         with kunci_data:
             r = status[j["id"]]
             if not ok:
+                pesan = str(r.get("error") or "Render gagal tanpa pesan galat")
+                catat_galat(r, r["percobaan"], pesan)
                 # Kode animasi yang error akan error lagi: tidak diulang.
-                if r["percobaan"] <= 2 and not r["error"].startswith("Kode error"):
-                    # Kurangi keserentakan (kemungkinan kehabisan RAM/VRAM) lalu antre ulang.
+                if r["percobaan"] <= 2 and not pesan.startswith("Kode error"):
+                    sebelum = batas[0]
                     batas[0] = max(1, batas[0] - 1)
+                    if batas[0] != sebelum:
+                        perubahan_paralel.append({
+                            "waktu": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                            "job": j["id"],
+                            "percobaan": r["percobaan"],
+                            "dari": sebelum,
+                            "ke": batas[0],
+                            "alasan": f"Job {j['id']} gagal pada percobaan {r['percobaan']}: {pesan}",
+                        })
                     r.update(status="antre", frame=0)
                     antre.append(j)
                 else:
@@ -224,15 +274,16 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
             lapor(ringkasan())
     simpan()
     with open(akar / "laporan.csv", "w", newline="") as f:
-        w = csv.DictWriter(f, ["id", "status", "detik", "total", "ukuran", "encoder", "renderer", "cek", "error"], extrasaction="ignore")
+        w = csv.DictWriter(f, ["id", "status", "detik", "total", "ukuran", "percobaan", "galat_pertama", "riwayat_galat", "encoder", "renderer", "cek", "error"], extrasaction="ignore")
         w.writeheader()
-        w.writerows({"id": i, **r} for i, r in status.items())
+        w.writerows({"id": i, **r, "galat_pertama": r.get("galat_pertama", ""),
+                     "riwayat_galat": json.dumps(r.get("riwayat_galat", []), ensure_ascii=False)} for i, r in status.items())
     with zipfile.ZipFile(akar / f"hasil-{nama}.zip", "w") as z:
         for f in [akar / "laporan.csv", *akar.glob("video/*"), *akar.glob("thumb/*")]:
             z.write(f, f.relative_to(akar))
     if lapor:
         lapor(ringkasan(True))
-    return dict(nama_batch=nama, job=status, folder=str(akar), detik=time.time() - mulai)
+    return dict(nama_batch=nama, job=status, perubahan_paralel=perubahan_paralel, folder=str(akar), detik=time.time() - mulai)
 
 
 def eval_luas(j):
