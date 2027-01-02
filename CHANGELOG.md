@@ -1,5 +1,13 @@
 # Catatan perubahan
 
+## 0.10.1 (2 Januari 2027)
+
+Render Massal v2 di Colab. **Kecepatan di T4 belum diukur. Aplikasi Windows tidak berubah.**
+
+- Mesin Linux: konversi warna tanpa `accurate_rnd` bila ukuran tidak berubah. Diukur di kontainer 2 inti, 120 frame 4K:
+  CPU FFmpeg 15,5 detik menjadi 3,6 detik, SSIM 0,998 terhadap hasil lama.
+- `colab/Render_Massal_v2.ipynb`: jumlah job otomatis (paling banyak sejumlah inti), fps dan pemakaian CPU/GPU/RAM tampil saat render.
+
 ## 0.10.0 (1 Januari 2027)
 
 Tahap 1 dari `docs/PRD-Colab-Massal.md` (CB-01 sampai CB-06). **Belum diuji di laptop, dan kecepatannya dengan GPU di Colab belum diukur.**

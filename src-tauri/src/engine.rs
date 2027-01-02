@@ -78,7 +78,11 @@ pub fn encode_args(st: &Settings, encoder: &str, frames: u64, sub: u32, out: &Pa
     let mut vf: Vec<String> = vec![];
     if sub > 1 { vf.push(format!("tmix=frames={sub}")); vf.push(format!("select='eq(mod(n\\,{sub})\\,{})'", sub - 1)); vf.push(format!("setpts=N/({})/TB", rate(st.fps))); }
     let lossless = codec == "ffv1";
-    vf.push(format!("scale={}:{}:flags=lanczos+accurate_rnd{}", st.width, st.height, if lossless { "" } else { ":out_color_matrix=bt709:out_range=tv" }));
+    // Mesin Linux (Colab, 2 inti): bila ukuran tidak berubah, accurate_rnd hanya memboroskan CPU
+    // (4K: sekitar 4x lebih berat, hasil SSIM 0,998 terhadap yang akurat). Aplikasi Windows tidak diubah.
+    let exact = cfg!(feature = "app") || st.supersample;
+    if !exact { a.extend(s(&["-filter_threads", "1"])); }
+    vf.push(format!("scale={}:{}:flags=lanczos{}{}", st.width, st.height, if exact { "+accurate_rnd" } else { "" }, if lossless { "" } else { ":out_color_matrix=bt709:out_range=tv" }));
     if st.dither && !lossless { vf.push("format=yuv444p".into()); vf.push("gradfun=1.2".into()); }
     a.extend(s(&["-vf", &vf.join(","), "-c:v", encoder]));
     let hw = hardware(encoder);

@@ -3,7 +3,7 @@ import base64, csv, hashlib, html, json, os, re, shutil, subprocess, threading, 
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-TAG = "v0.10.0"
+TAG = "v0.10.1"
 BIN, CHROME = f"/usr/local/bin/stockmotion-{TAG}", "/usr/bin/google-chrome"
 BAWAAN = dict(res="1920x1080", fps=30, durasi=10, format="mp4-h264", preset="adobe", seed=1, blur=1, supersample=False, prioritas=5)
 # Nama format harus sama dengan mesin (engine::format_of).
@@ -116,6 +116,16 @@ def waktu(detik):
     return f"{d // 3600}j {d % 3600 // 60}m" if d >= 3600 else f"{d // 60}m {d % 60}d"
 
 
+def baris_mesin(s):
+    """Pemakaian mesin saat ini, agar kelihatan bagian mana yang jadi hambatan."""
+    m = s.get("mesin") or {}
+    isi = [f"{s.get('fps', 0):.1f} fps"]
+    for k, nama, satuan in (("cpu", "CPU", "%"), ("gpu", "GPU", "%"), ("nvenc", "NVENC", "%"), ("ram_gb", "RAM", " GB"), ("vram_gb", "RAM GPU", " GB")):
+        if m.get(k) not in (None, ""):
+            isi.append(f"{nama} {m[k]}{satuan}")
+    return " | ".join(isi)
+
+
 def tampilan(s, gif=None):
     """HTML gambar loading, progres batch, dan perkiraan sisa waktu."""
     gambar = (f'<img src="data:image/gif;base64,{gif}" width="64">' if gif else
@@ -128,6 +138,7 @@ def tampilan(s, gif=None):
     return (f'<style>@keyframes p{{to{{transform:rotate(360deg)}}}}</style>{gambar}<h3>{"[DRAF] " if any(r.get("mode") for r in s["job"].values()) else ""}{html.escape(s["nama"])}: {s["persen"]:.0f}%</h3>'
             f'<progress value="{s["persen"]}" max="100" style="width:100%"></progress><p>Berjalan {waktu(s["lama"])} | Sisa sekitar {sisa} | {s["paralel"]} job serentak</p>'
             f'<p>{"<br>".join(html.escape(a) for a in s.get("alasan", []))}</p>'
+            f'<p><b>{baris_mesin(s)}</b></p>'
             f'<table><tr><th>Job</th><th>Status</th><th>Frame</th><th>Catatan</th></tr>{baris}</table>')
 
 
@@ -209,7 +220,8 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
         total = round(j["durasi"] * j["fps"])
         status[j["id"]] = r if jadi else dict(status="antre", kunci=k, percobaan=0, frame=0, total=total, mode=j.get("mode", ""))
     antre = sorted((j for j in jobs if status[j["id"]]["status"] != "selesai"), key=lambda j: (j["prioritas"], -j["durasi"] * j["fps"] * eval_luas(j)))
-    J = paralel or jumlah_paralel(max(1, len(antre)))
+    # Otomatis tidak melebihi jumlah inti: frame diambil dan dikonversi di CPU, job tambahan hanya menghabiskan RAM.
+    J = paralel or min(jumlah_paralel(max(1, len(antre))), os.cpu_count() or 2)
     # Otomatis (paralel=0): mulai dari 1, naik selama total piksel per detik bertambah lebih dari 5%.
     luas = {j["id"]: eval_luas(j) for j in jobs}
     tingkat = dict(sejak=time.time(), kerja=0.0, sukses=0, sebelum=None, plafon=J, puncak=0)
@@ -217,7 +229,7 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
     gelombang, sukses, berjalan_sejak = [0], [0], {}
     batas, mulai, dilewati = [J if paralel else 1], time.time(), sum(r["frame"] for r in status.values())
     kunci_data = threading.Lock()
-    alasan_serentak = []
+    alasan_serentak, mesin_kini = [], {}
 
     def catat(pesan):
         alasan_serentak.append(f"{waktu(time.time() - mulai)}: {pesan}")
@@ -236,7 +248,7 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
             beres = sum(r["total"] if r["status"] in ("selesai", "gagal", "periksa") else r["frame"] for r in status.values())
             baru, lewat = beres - dilewati, time.time() - mulai
             sisa = (total - beres) / (baru / lewat) if baru > 0 else None
-            return dict(nama=nama, persen=100 * beres / total, lama=lewat, sisa=0 if akhir else sisa, paralel=batas[0], akhir=akhir, alasan=alasan_serentak[-4:],
+            return dict(nama=nama, persen=100 * beres / total, lama=lewat, sisa=0 if akhir else sisa, paralel=batas[0], akhir=akhir, alasan=alasan_serentak[-4:], mesin=dict(mesin_kini), fps=max(0, baru) / max(1e-6, lewat),
                         job={i: dict(r) for i, r in status.items()})
 
     def ke_drive(*berkas):
@@ -387,7 +399,9 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
             metrik_berikut = time.time() + 2
             with kunci_data:
                 frame = sum(r["frame"] for r in status.values())
-            tulis_metrik.writerow(dict(detik=round(time.time() - mulai, 1), jalan=len(jalan), frame=frame, **angka_mesin(cpu_lalu)))
+            angka = angka_mesin(cpu_lalu)
+            mesin_kini.update(angka)
+            tulis_metrik.writerow(dict(detik=round(time.time() - mulai, 1), jalan=len(jalan), frame=frame, **angka))
             metrik.flush()
         if lapor:
             lapor(ringkasan())

@@ -143,13 +143,19 @@ class Uji(unittest.TestCase):
         self.assertIn("DRAF", (Path(h["folder"]) / "laporan.csv").read_text())
 
     def test_notebook_sah_dan_D03(self):
-        nb = json.loads((Path(__file__).parent.parent / "Render_Massal.ipynb").read_text())
+        nb = json.loads((Path(__file__).parent.parent / "Render_Massal_v2.ipynb").read_text())
         kode = ["".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code"]
         for k in kode:
             compile("\n".join(l for l in k.splitlines() if not l.startswith("!")), "sel", "exec")
         self.assertIn("UNDUH_ZIP = False", kode[1])
         h, _ = batch("biasa")
         self.assertIn("cek: Peringatan", massal.galeri(h["folder"]))
+
+    def test_v2_pemakaian_mesin_tampil(self):
+        layar = []
+        batch("biasa", "biasa", lapor=lambda s: layar.append(massal.tampilan(s)), env={"TIRUAN_DETIK": "0.3"})
+        self.assertTrue(any("CPU " in x and "RAM " in x and " fps" in x for x in layar))
+        self.assertEqual(massal.TAG, "v0.10.1")
 
 
 if __name__ == "__main__":
