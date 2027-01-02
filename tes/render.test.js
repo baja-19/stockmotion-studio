@@ -176,8 +176,10 @@ test('CB-03 --json: galat kode tidak diulang, berkas hilang tidak diulang', () =
 // K-02 (mesin Linux): SM_NV12=1 memaksa jalur NV12 tanpa NVENC.
 const yuvSsim = (a, b) => Number(/All:([0-9.]+)/.exec(cp.spawnSync('ffmpeg', ['-hide_banner', '-i', a, '-i', b, '-lavfi', 'ssim', '-f', 'null', '-'], { encoding: 'utf8' }).stderr)[1]);
 test('K-02 NV12: 80 frame berurutan, BT.709 rentang TV, mirip jalur JPEG', () => {
-  const r = render('nv12', [], { SM_NV12: '1' }, false), j = render('jpeg', [], { SM_NV12: '0' }, false);
-  ok(r.status === 0 && r.text.includes('NV12 dari GPU'), r.text);
+  // Runner tanpa GPU: WebGL2 perangkat lunak harus diminta sendiri.
+  const gl = { SM_BROWSER_ARGS: '--use-angle=swiftshader --enable-unsafe-swiftshader' };
+  const r = render('nv12', [], { SM_NV12: '1', ...gl }, false), j = render('jpeg', [], { SM_NV12: '0', ...gl }, false);
+  ok(r.status === 0 && r.text.includes('NV12 dari GPU'), r.text.split('\n').slice(-4).join(' | '));
   ok(!j.text.includes('NV12'), j.text);
   ok(frames(r.video).length === 80, 'jumlah frame ' + frames(r.video).length);
   const tag = cp.execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=color_space,color_range', '-of', 'csv=p=0', r.video], { encoding: 'utf8' });
