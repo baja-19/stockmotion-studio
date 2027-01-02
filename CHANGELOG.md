@@ -1,5 +1,10 @@
 # Catatan perubahan
 
+## Belum dirilis
+
+- K-00, K-01: `colab/Ukur_Kinerja.ipynb` dan `colab/ukur.py` mengukur waktu tiap tahap per frame 4K60 dan dukungan WebCodecs. **Belum dijalankan di T4, jadi belum ada angka kecepatan.** Diuji di kontainer Linux tanpa GPU.
+- Bersih-bersih: mode percobaan `SM_GPU_DECODE` dihapus (terukur tidak lebih cepat di T4).
+
 ## 0.10.2 (2 Januari 2027)
 
 - Percobaan (mesin Linux): `SM_GPU_DECODE=1` membaca JPEG di GPU (mjpeg_cuvid). Notebook mengujinya dulu dan hanya memakainya bila lebih cepat dan gambarnya sama. Belum diuji di GPU sungguhan.
