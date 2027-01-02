@@ -1,5 +1,10 @@
 # Catatan perubahan
 
+## 0.10.5
+- Mesin Linux, perbaikan 8K 144 FPS yang jatuh ke CPU (0,3 fps di T4): NVENC diuji pada laju asli; bila ditolak, encode pada 120/60 FPS lalu waktunya dikembalikan tanpa encode ulang. HEVC 8K memakai tier high. **Belum diuji di T4.**
+- Bila encoder GPU tetap gagal, gambar tetap di GPU dan sebabnya ditampilkan.
+- Kalibrasi lebih singkat saat memakai 1 worker.
+
 ## 0.10.4
 - Colab: batch sampai 7680x4320 dan 144 FPS. Di atas 4096 dipakai H.265; di luar batas Adobe Stock dipakai preset bebas. Keduanya dicatat di layar. **Belum diuji di T4.**
 - Colab T4 (2 inti): tidak lagi mencoba 2 job serentak.

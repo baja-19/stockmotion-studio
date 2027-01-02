@@ -100,6 +100,8 @@ pub fn encode_args(st: &Settings, encoder: &str, frames: u64, sub: u32, out: &Pa
         "prores4444" => s(&["-profile:v", "4", "-pix_fmt", if st.alpha { "yuva444p10le" } else { "yuv444p10le" }, "-vendor", "apl0"]),
         _ => s(&["-pix_fmt", if st.alpha { "bgra" } else { "bgr0" }]),
     });
+    // 8K pada 60 FPS ke atas melebihi batas bitrate tingkat "main".
+    if !cfg!(feature = "app") && encoder == "hevc_nvenc" && st.width.max(st.height) > 4096 { a.extend(s(&["-tier", "high"])); }
     if !lossless { a.extend(s(&["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"])); }
     if st.threads > 0 { a.extend(s(&["-threads", &st.threads.to_string()])); }
     a.extend(s(&["-r", &rate(st.fps), "-frames:v", &frames.to_string(), "-an"]));
@@ -130,6 +132,38 @@ pub fn encode_args_nv12(st: &Settings, encoder: &str, frames: u64, out: &Path) -
     a.splice(i..i, s(&["-color_range", "tv"]));
     a
 }
+
+/// Mesin Linux: encoder GPU yang gagal tidak boleh ikut memindahkan penggambaran ke CPU (puluhan kali lebih lambat).
+static GAMBAR_TETAP_GPU: AtomicBool = AtomicBool::new(false);
+fn gambar_cpu(st: &Settings) -> bool { !st.gpu && !GAMBAR_TETAP_GPU.load(Ordering::SeqCst) }
+
+/// NVENC punya batas piksel per detik (8K144 melampauinya). Bila laju asli ditolak, potongan dibuat pada
+/// laju lebih rendah dengan frame yang sama, lalu waktunya dikembalikan saat Gabung (tanpa encode ulang).
+/// SM_ENC_FPS memaksa laju (untuk uji).
+fn encoder_fps(st: &Settings, encoder: &str) -> f64 {
+    static HASIL: Mutex<Option<(String, f64)>> = Mutex::new(None);
+    let bisa = !cfg!(feature = "app") && !["gif", "png-seq", "jpg-thumb"].contains(&st.format.as_str());
+    if !bisa { return st.fps; }
+    if let Some(f) = std::env::var("SM_ENC_FPS").ok().and_then(|v| v.parse::<f64>().ok()) { return f.min(st.fps); }
+    if !encoder.ends_with("_nvenc") || st.width as f64 * st.height as f64 * st.fps <= 1e9 { return st.fps; }
+    let kunci = format!("{encoder} {}x{} {}", st.width, st.height, st.fps);
+    let mut hasil = HASIL.lock().unwrap();
+    if let Some((k, f)) = hasil.as_ref() { if *k == kunci { return *f; } }
+    let coba = |fps: f64| {
+        let mut a = encode_args(&Settings { fps, ..st.clone() }, encoder, 3, 1, Path::new("-"));
+        let at = a.iter().position(|x| x == "-f").unwrap();
+        let end = a.iter().position(|x| x == "-c:v").unwrap();
+        a.splice(at..end, s(&["-f", "lavfi", "-i", &format!("color=s={}x{}:r={}", st.width, st.height, rate(fps))]));
+        let last = a.len() - 1;
+        a.splice(last..last, s(&["-f", "null"]));
+        ffmpeg::run("ffmpeg", &a).is_ok()
+    };
+    let fps = [st.fps, 120.0, 60.0].into_iter().filter(|f| *f <= st.fps).find(|f| coba(*f)).unwrap_or(st.fps);
+    *hasil = Some((kunci, fps));
+    fps
+}
+/// Pengaturan yang dipakai encoder (hanya lajunya yang bisa berbeda).
+fn untuk_encoder(st: &Settings, encoder: &str) -> Settings { Settings { fps: encoder_fps(st, encoder), ..st.clone() } }
 
 fn spec(local: &Local, id: &str, st: &Settings) -> Spec {
     let ss = if st.supersample { 2 } else { 1 };
@@ -246,18 +280,18 @@ fn calibrate(local: &Local, raw: &Settings, count: u64, stop: &(dyn Fn() -> bool
         let (codec, ext) = format_of(&st.format)?;
         let encoder = ffmpeg::pick_encoder(codec, st.gpu, st.width, st.height);
         let sp = spec(local, &id, &st);
-        let mut first = Worker::open(&sp, st.fast, !st.gpu)?;
+        let mut first = Worker::open(&sp, st.fast, gambar_cpu(&st))?;
         let info = first.info()?;
         let mut risks = info.risks.clone();
         let gpu_renderer = first.gpu();
-        let mut second = Worker::open(&sp, st.fast, !st.gpu)?;
+        let mut second = Worker::open(&sp, st.fast, gambar_cpu(&st))?;
         let sequential = !random_access_ok(&mut first, &mut second, &st)?;
         let limit = if sequential { 1 } else { auto_workers(&st) };
         let n = total.min(count);
         let picks = sample_frames(start, total, n);
         let mut pool = vec![first];
         if limit > 1 { pool.push(second); }
-        while pool.len() < limit as usize { pool.push(Worker::open(&sp, st.fast, !st.gpu)?); }
+        while pool.len() < limit as usize { pool.push(Worker::open(&sp, st.fast, gambar_cpu(&st))?); }
         for w in pool.iter_mut() { w.frame(start as f64 / st.fps)?; } // pemanasan
         // Kalibrasi jumlah worker: lebih banyak belum tentu lebih cepat.
         let mut workers = limit;
@@ -305,12 +339,12 @@ fn calibrate(local: &Local, raw: &Settings, count: u64, stop: &(dyn Fn() -> bool
         let tmp = std::env::temp_dir().join(format!("sm-sample-{id}.{}", if codec == "ffv1" { "mkv" } else { ext }));
         // F-01: waktu menyalakan encoder diukur terpisah (dengan satu frame) agar tidak ikut dibebankan ke tiap frame.
         let t0 = Instant::now();
-        let mut one = Encoder::start(&encode_args(&st, &encoder, 1, 1, &tmp))?;
+        let mut one = Encoder::start(&encode_args(&untuk_encoder(&st, &encoder), &encoder, 1, 1, &tmp))?;
         one.write(&res[0].2)?;
         one.finish()?;
         let boot = t0.elapsed().as_secs_f64();
         let t1 = Instant::now();
-        let mut enc = Encoder::start(&encode_args(&st, &encoder, res.len() as u64, 1, &tmp))?;
+        let mut enc = Encoder::start(&encode_args(&untuk_encoder(&st, &encoder), &encoder, res.len() as u64, 1, &tmp))?;
         for r in &res { enc.write(&r.2)?; }
         enc.finish()?;
         let all = t1.elapsed().as_secs_f64();
@@ -475,7 +509,7 @@ fn made_by_gpu(work: &Path) -> bool {
 
 /// Tangkap `n` frame dan encode bersamaan, seperti satu potongan render.
 fn pipe(w: &mut Worker, st: &Settings, encoder: &str, from: u64, n: u64, out: &Path, stop: &(dyn Fn() -> bool + Sync)) -> Result<(), String> {
-    let mut enc = Encoder::start(&encode_args(st, encoder, n, st.subframes, out))?;
+    let mut enc = Encoder::start(&encode_args(&untuk_encoder(st, encoder), encoder, n, st.subframes, out))?;
     let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(3);
     std::thread::scope(|sc| {
         let writer = sc.spawn(move || -> Result<(), String> { for img in rx { enc.write(&img)?; } enc.finish() });
@@ -495,11 +529,13 @@ fn pipe(w: &mut Worker, st: &Settings, encoder: &str, from: u64, n: u64, out: &P
 }
 
 /// Ulangi seluruh render dengan CPU. Potongan lama dibuang agar parameternya seragam.
-fn on_cpu(local: &Local, st: &Settings, work: &Path, ctl: &Arc<Control>, progress: &(dyn Fn(Progress) + Sync)) -> Result<Option<Output>, String> {
+fn on_cpu(local: &Local, st: &Settings, work: &Path, ctl: &Arc<Control>, progress: &(dyn Fn(Progress) + Sync), sebab: &str) -> Result<Option<Output>, String> {
+    if !cfg!(feature = "app") { GAMBAR_TETAP_GPU.store(true, Ordering::SeqCst); }
+    let sebab: String = sebab.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(300).collect();
     let _ = fs::remove_dir_all(work);
     let mut cpu = st.clone();
     cpu.gpu = false;
-    render(local, &cpu, work, ctl, progress, None).map(|o| o.map(|mut o| { o.info = format!("{GPU_FALLBACK} · {}", o.info); o }))
+    render(local, &cpu, work, ctl, progress, None).map(|o| o.map(|mut o| { o.info = format!("{GPU_FALLBACK} ({sebab}) · {}", o.info); o }))
 }
 
 /// Render per potongan. Potongan yang sudah jadi dilewati, sehingga job bisa dilanjutkan setelah jeda atau crash.
@@ -524,10 +560,10 @@ pub fn render(local: &Local, raw: &Settings, work: &Path, ctl: &Arc<Control>, pr
         Some(f) => f,
         None => {
             ctl.stage("kalibrasi");
-            let p = match cached { Some(p) => p, None => match calibrate(local, &st, 12, &|| ctl.stop()) {
+            let p = match cached { Some(p) => p, None => match calibrate(local, &st, if !cfg!(feature = "app") && st.workers == 1 { 2 } else { 12 }, &|| ctl.stop()) {
                 Ok(p) => p,
                 Err(_) if ctl.stop() => return Ok(None),
-                Err(e) if st.gpu && e.starts_with("FFmpeg") => return on_cpu(local, &st, work, ctl, progress),
+                Err(e) if st.gpu && e.starts_with("FFmpeg") => return on_cpu(local, &st, work, ctl, progress, &e),
                 Err(e) => return Err(e),
             } };
             if ctl.stop() { return Ok(None); }
@@ -579,7 +615,7 @@ pub fn render(local: &Local, raw: &Settings, work: &Path, ctl: &Arc<Control>, pr
                 if attempt > 0 { worker = None; retried.fetch_add(1, Ordering::SeqCst); std::thread::sleep(std::time::Duration::from_millis(500)); }
                 let mut counted = 0u64;
                 let result = (|| -> Result<(), String> {
-                    if worker.is_none() { let mut w = Worker::open(&sp, st.fast, !st.gpu)?; w.info()?; worker = Some((w, 0)); }
+                    if worker.is_none() { let mut w = Worker::open(&sp, st.fast, gambar_cpu(&st))?; w.info()?; worker = Some((w, 0)); }
                     let (w, at) = worker.as_mut().unwrap();
                     w.timing = Default::default();
                     if fixed.sequential { while *at < from { for k in 0..st.subframes { w.seek(time_of(&st, *at, k))?; } *at += 1; } }
@@ -588,7 +624,8 @@ pub fn render(local: &Local, raw: &Settings, work: &Path, ctl: &Arc<Control>, pr
                         if !siap { *raw_off.lock().unwrap() = Some("kode tidak memakai satu canvas penuh atau WebGL2 tidak ada".into()); }
                         siap
                     };
-                    let args = if raw { encode_args_nv12(&st, &fixed.encoder, n, &part) } else { encode_args(&st, &fixed.encoder, n, st.subframes, &part) };
+                    let es = untuk_encoder(&st, &fixed.encoder);
+                    let args = if raw { encode_args_nv12(&es, &fixed.encoder, n, &part) } else { encode_args(&es, &fixed.encoder, n, st.subframes, &part) };
                     let mut enc = Encoder::start(&args)?;
                     let size = st.width as usize * st.height as usize * 3 / 2;
                     // Antrean pendek antara penangkap dan encoder: keduanya bekerja bersamaan, memori tetap terbatas.
@@ -664,7 +701,7 @@ pub fn render(local: &Local, raw: &Settings, work: &Path, ctl: &Arc<Control>, pr
         let saved = (0..count).filter(|i| seg_path(*i).exists()).count();
         if st.gpu && e.starts_with("FFmpeg") && (fixed.gpu || hardware(&fixed.encoder)) {
             // Belum ada potongan jadi: pindah ke CPU tidak menghilangkan apa pun.
-            if saved == 0 { return on_cpu(local, &st, work, ctl, progress); }
+            if saved == 0 { return on_cpu(local, &st, work, ctl, progress, &e); }
             // Potongan GPU dan CPU tidak boleh digabung, jadi pindah ke CPU berarti mulai dari awal: minta persetujuan.
             return Err(format!("{GPU_STOPPED}: {saved} dari {count} potongan sudah disimpan. Pilih coba GPU lagi, pakai CPU, atau batal.\n{e}"));
         }
@@ -685,7 +722,10 @@ pub fn render(local: &Local, raw: &Settings, work: &Path, ctl: &Arc<Control>, pr
         "gif" => ffmpeg::concat(&list, &out, &cancel, &["-vf", "fps=20,scale='min(960,iw)':-2:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse", "-loop", "0"])?,
         "png-seq" => { fs::create_dir_all(&out).map_err(|e| e.to_string())?; ffmpeg::concat(&list, &out.join("frame%05d.png"), &cancel, &[])? }
         "jpg-thumb" => ffmpeg::concat(&list, &out, &cancel, &["-frames:v", "1", "-q:v", "2"])?,
-        _ => ffmpeg::concat(&list, &out, &cancel, if ext == "webm" { &["-c", "copy"] } else { &["-c", "copy", "-movflags", "+faststart"] })?,
+        _ => {
+            let skala = encoder_fps(&st, &fixed.encoder) / st.fps;
+            ffmpeg::concat_scaled(&list, &out, &cancel, if ext == "webm" { &["-c", "copy"] } else { &["-c", "copy", "-movflags", "+faststart"] }, skala)?
+        }
     }
     Ok(())
     };

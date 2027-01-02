@@ -3,7 +3,7 @@ import base64, csv, hashlib, html, json, os, re, shutil, subprocess, threading, 
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-TAG = "v0.10.4"
+TAG = "v0.10.5"
 BIN, CHROME = f"/usr/local/bin/stockmotion-{TAG}", "/usr/bin/google-chrome"
 BAWAAN = dict(res="1920x1080", fps=30, durasi=10, format="mp4-h264", preset="adobe", seed=1, blur=1, supersample=False, prioritas=5)
 # Nama format harus sama dengan mesin (engine::format_of).
@@ -411,6 +411,9 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
                         elif d["tipe"] == "selesai":
                             path = d["path"]
                             r.update(per_frame(d.get("info")))
+                            sebab = re.search(r"Encoder GPU gagal, dilanjutkan dengan CPU \(([^·]*)\)", d.get("info") or "")
+                            if sebab:
+                                catat(f"{i}: encoder GPU gagal, memakai CPU: {sebab[1][:160]}")
                         elif d["tipe"] == "galat":
                             galat = d["pesan"]
                 except (ValueError, KeyError, TypeError):

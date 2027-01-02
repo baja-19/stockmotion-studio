@@ -187,6 +187,13 @@ test('K-02 NV12: 80 frame berurutan, BT.709 rentang TV, mirip jalur JPEG', () =>
   ok(tag.trim() === 'tv,bt709', 'tag warna ' + tag);
   ok(yuvSsim(r.video, j.video) >= 0.98, 'SSIM ' + yuvSsim(r.video, j.video));
 });
+test('Encoder pada FPS lebih rendah: hasil tetap 10 FPS, 8 detik, 80 frame', () => {
+  const r = render('laju', [], { SM_ENC_FPS: '5' });
+  ok(r.status === 0, r.text);
+  const v = cp.execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=avg_frame_rate,duration', '-of', 'csv=p=0', r.video], { encoding: 'utf8' }).trim().split(',');
+  ok(v[0] === '10/1' && Math.abs(Number(v[1]) - 8) < 0.05, 'laju dan durasi ' + v);
+  ok(frames(r.video).length === 80, 'jumlah frame ' + frames(r.video).length);
+});
 test('K-02 NV12 tidak bisa dipakai: kembali ke JPEG dan disebutkan sebabnya', () => {
   const dua = path.join(dir, 'dua.html');
   fs.writeFileSync(dua, fs.readFileSync(code, 'utf8') + '<div>teks</div>');

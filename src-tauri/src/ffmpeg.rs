@@ -81,6 +81,27 @@ pub fn concat(list: &Path, out: &Path, stop: &dyn Fn() -> bool, extra: &[&str]) 
     run_until("ffmpeg", &a, stop)
 }
 
+/// Seperti `concat`, lalu waktunya dikali `skala` tanpa encode ulang (untuk encoder yang dijalankan pada FPS lebih rendah).
+/// Dua langkah: pengali waktu langsung pada masukan concat membuang frame di sambungan.
+pub fn concat_scaled(list: &Path, out: &Path, stop: &dyn Fn() -> bool, extra: &[&str], skala: f64) -> Result<(), String> {
+    if skala == 1.0 { return concat(list, out, stop, extra); }
+    let ext = out.extension().and_then(|x| x.to_str()).unwrap_or("mp4");
+    let sementara = list.with_file_name(format!("gabung.{ext}"));
+    // 144000 habis dibagi 60, 120, dan 144, jadi waktu hasil perkalian tetap bulat.
+    let mut satu = extra.to_vec();
+    satu.extend(["-video_track_timescale", "144000"]);
+    concat(list, &sementara, stop, &satu)?;
+    // Waktu diubah di paket, bukan dengan -itsscale: daftar sunting MP4 tidak ikut diskalakan dan memotong frame awal.
+    let mut a = s(&["-y", "-v", "error", "-i"]);
+    a.push(sementara.to_string_lossy().into_owned());
+    a.extend(s(&satu));
+    a.extend(s(&["-bsf:v", &format!("setts=pts=PTS*{skala:.10}:dts=DTS*{skala:.10}:duration=DURATION*{skala:.10}")]));
+    a.push(out.to_string_lossy().into_owned());
+    let hasil = run_until("ffmpeg", &a, stop);
+    let _ = std::fs::remove_file(sementara);
+    hasil
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
