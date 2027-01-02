@@ -147,7 +147,7 @@ class Uji(unittest.TestCase):
         kode = ["".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code"]
         for k in kode:
             compile("\n".join(l for l in k.splitlines() if not l.startswith("!")), "sel", "exec")
-        self.assertIn("UNDUH_ZIP = False", kode[2])
+        self.assertIn("UNDUH_ZIP = False", kode[1])
         h, _ = batch("biasa")
         self.assertIn("cek: Peringatan", massal.galeri(h["folder"]))
 
