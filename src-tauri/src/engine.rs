@@ -72,9 +72,19 @@ fn rate_sub(f: f64, n: u32) -> String {
 
 fn hardware(encoder: &str) -> bool { ["_nvenc", "_amf", "_qsv", "_videotoolbox"].iter().any(|s| encoder.ends_with(s)) }
 
+/// Percobaan (hanya mesin Linux): JPEG dari Chrome dibaca NVDEC. Aktif bila SM_GPU_DECODE=1.
+fn gpu_decode() -> bool { !cfg!(feature = "app") && std::env::var("SM_GPU_DECODE").is_ok_and(|v| v == "1") }
+
 pub fn encode_args(st: &Settings, encoder: &str, frames: u64, sub: u32, out: &Path) -> Vec<String> {
+    encode_args_with(st, encoder, frames, sub, out, gpu_decode())
+}
+
+fn encode_args_with(st: &Settings, encoder: &str, frames: u64, sub: u32, out: &Path, decode: bool) -> Vec<String> {
     let (codec, _) = format_of(&st.format).unwrap();
     let mut a = s(&["-y", "-v", "error", "-f", "image2pipe", "-framerate", &rate_sub(st.fps, sub), "-i", "pipe:0"]);
+    // Frame selalu JPEG hanya pada jalur cepat tanpa transparansi; NVDEC tidak membaca PNG.
+    let cuvid = decode && st.fast && !st.alpha && encoder.ends_with("_nvenc");
+    if cuvid { let at = a.iter().position(|x| x == "-i").unwrap(); a.splice(at..at, s(&["-c:v", "mjpeg_cuvid"])); }
     let mut vf: Vec<String> = vec![];
     if sub > 1 { vf.push(format!("tmix=frames={sub}")); vf.push(format!("select='eq(mod(n\\,{sub})\\,{})'", sub - 1)); vf.push(format!("setpts=N/({})/TB", rate(st.fps))); }
     let lossless = codec == "ffv1";
@@ -83,6 +93,8 @@ pub fn encode_args(st: &Settings, encoder: &str, frames: u64, sub: u32, out: &Pa
     let exact = cfg!(feature = "app") || st.supersample;
     if !exact { a.extend(s(&["-filter_threads", "1"])); }
     vf.push(format!("scale={}:{}:flags=lanczos{}{}", st.width, st.height, if exact { "+accurate_rnd" } else { "" }, if lossless { "" } else { ":out_color_matrix=bt709:out_range=tv" }));
+    // NVDEC tidak meneruskan tanda warna JPEG, jadi sebutkan: BT.601 rentang penuh.
+    if cuvid { let last = vf.len() - 1; vf[last].push_str(":in_color_matrix=bt601:in_range=pc"); }
     if st.dither && !lossless { vf.push("format=yuv444p".into()); vf.push("gradfun=1.2".into()); }
     a.extend(s(&["-vf", &vf.join(","), "-c:v", encoder]));
     let hw = hardware(encoder);
@@ -805,4 +817,16 @@ mod tests {
         assert!(with_retry::<()>(2, |_| { m += 1; Err("x".into()) }).is_err());
         assert_eq!((n, m), (3, 3));
     }
+
+    #[test]
+    fn gpu_decode_hanya_untuk_jpeg_dan_nvenc() {
+        let st = Settings { fast: true, alpha: false, width: 3840, height: 2160, fps: 60.0, format: "mp4-h264".into(), ..Default::default() };
+        let args = |st: &Settings, enc: &str, on: bool| encode_args_with(st, enc, 10, 1, Path::new("a.mp4"), on).join(" ");
+        let on = args(&st, "h264_nvenc", true);
+        assert!(on.contains("-c:v mjpeg_cuvid -i pipe:0") && on.contains("in_color_matrix=bt601:in_range=pc"), "{on}");
+        for off in [args(&st, "h264_nvenc", false), args(&st, "libx264", true), args(&Settings { fast: false, ..st.clone() }, "h264_nvenc", true)] {
+            assert!(!off.contains("cuvid") && !off.contains("in_range"), "{off}");
+        }
+    }
+
 }

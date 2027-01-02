@@ -1,5 +1,10 @@
 # Catatan perubahan
 
+## 0.10.2 (2 Januari 2027)
+
+- Percobaan (mesin Linux): `SM_GPU_DECODE=1` membaca JPEG di GPU (mjpeg_cuvid). Notebook mengujinya dulu dan hanya memakainya bila lebih cepat dan gambarnya sama. Belum diuji di GPU sungguhan.
+- Aplikasi Windows tidak berubah.
+
 ## 0.10.1 (2 Januari 2027)
 
 Render Massal v2 di Colab. **Kecepatan di T4 belum diukur. Aplikasi Windows tidak berubah.**

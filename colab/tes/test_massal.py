@@ -147,7 +147,7 @@ class Uji(unittest.TestCase):
         kode = ["".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code"]
         for k in kode:
             compile("\n".join(l for l in k.splitlines() if not l.startswith("!")), "sel", "exec")
-        self.assertIn("UNDUH_ZIP = False", kode[1])
+        self.assertIn("UNDUH_ZIP = False", kode[2])
         h, _ = batch("biasa")
         self.assertIn("cek: Peringatan", massal.galeri(h["folder"]))
 
@@ -155,7 +155,7 @@ class Uji(unittest.TestCase):
         layar = []
         batch("biasa", "biasa", lapor=lambda s: layar.append(massal.tampilan(s)), env={"TIRUAN_DETIK": "0.3"})
         self.assertTrue(any("CPU " in x and "RAM " in x and " fps" in x for x in layar))
-        self.assertEqual(massal.TAG, "v0.10.1")
+        self.assertEqual(massal.TAG, "v0.10.2")
 
 
 if __name__ == "__main__":

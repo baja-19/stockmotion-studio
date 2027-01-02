@@ -3,7 +3,7 @@ import base64, csv, hashlib, html, json, os, re, shutil, subprocess, threading, 
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-TAG = "v0.10.1"
+TAG = "v0.10.2"
 BIN, CHROME = f"/usr/local/bin/stockmotion-{TAG}", "/usr/bin/google-chrome"
 BAWAAN = dict(res="1920x1080", fps=30, durasi=10, format="mp4-h264", preset="adobe", seed=1, blur=1, supersample=False, prioritas=5)
 # Nama format harus sama dengan mesin (engine::format_of).
@@ -443,6 +443,54 @@ def ukur_paralel(proyek, hasil, env=None, prefix=(), daftar=(1, 2, 3, 5, 10), du
                           diulang=sum(len(r.get("riwayat", [])) for r in h["job"].values())))
         print("| PARALEL {paralel} | serentak tercapai {puncak} | {detik} dtk | {fps} fps | gagal {gagal} | diulang {diulang} |".format(**tabel[-1]))
     return tabel
+
+
+def coba_gpu(env, prefix=(), folder="/content/uji-gpu", res="3840x2160", durasi=5, biner=None):
+    """Percobaan: bandingkan baca JPEG di CPU dan di GPU pada motion contoh. True bila GPU layak dipakai."""
+    global BIN
+    BIN = biner or BIN
+    akar = Path(folder)
+    (akar / "motion").mkdir(parents=True, exist_ok=True)
+    contoh = "https://raw.githubusercontent.com/baja-19/stockmotion-studio/main/colab/contoh-batch/motion/01-aurora.html"
+    berkas = akar / "motion" / "01-aurora.html"
+    if not berkas.exists():
+        berkas.write_bytes(urllib.request.urlopen(contoh, timeout=60).read())
+    job = muat(akar, dict(res=res, fps=60, durasi=durasi))[1][0]
+
+    def jalan(nama, gpu, j):
+        out = akar / nama
+        out.mkdir(exist_ok=True)
+        if prefix:
+            subprocess.run(["chown", "-R", "sm:sm", str(out)], check=True)
+        e = {**(env or {}), "SM_GPU_DECODE": "1" if gpu else "0"}
+        a = argumen(j, berkas, out, out / f"kerja-{int(time.time() * 1000)}", os.cpu_count() or 2, True)
+        mulai = time.time()
+        p = subprocess.run([*prefix, "env", *(f"{k}={v}" for k, v in e.items()), *a], capture_output=True, text=True)
+        baris = [json.loads(b) for b in p.stdout.splitlines() if b.startswith("{")]
+        selesai = next((d for d in baris if d.get("tipe") == "selesai"), None)
+        encoder = next((d.get("encoder") for d in baris if d.get("tipe") == "mulai"), "?")
+        if p.returncode or not selesai:
+            galat = next((d.get("pesan") for d in baris if d.get("tipe") == "galat"), p.stderr[-300:])
+            raise RuntimeError(galat)
+        return selesai["path"], encoder, j["fps"] * j["durasi"] / (time.time() - mulai)
+
+    try:
+        jalan("pemanasan", False, {**job, "res": "1920x1080", "durasi": 5})
+        a, encoder, fps_cpu = jalan("cpu", False, job)
+        print(f"Baca di CPU: {fps_cpu:.2f} fps ({encoder})")
+        if not encoder.endswith("_nvenc"):
+            print("NVENC tidak dipakai, jadi mode GPU tidak bisa dicoba.")
+            return False
+        b, encoder_gpu, fps_gpu = jalan("gpu", True, job)
+        print(f"Baca di GPU: {fps_gpu:.2f} fps ({encoder_gpu})")
+        ssim = subprocess.run(["ffmpeg", "-i", a, "-i", b, "-lavfi", "ssim", "-f", "null", "-"], capture_output=True, text=True).stderr
+        mirip = float(ssim.rsplit("All:", 1)[1].split()[0])
+    except Exception as galat:
+        print("Mode GPU gagal, dipakai cara biasa:", str(galat)[-300:])
+        return False
+    pakai = encoder_gpu.endswith("_nvenc") and fps_gpu > fps_cpu * 1.05 and mirip >= 0.98
+    print(f"Kemiripan gambar CPU vs GPU: {mirip:.4f} | " + ("mode GPU DIPAKAI" if pakai else "mode GPU tidak dipakai"))
+    return pakai
 
 
 def ukur_nvenc(detik=5):
