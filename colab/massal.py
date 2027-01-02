@@ -3,7 +3,7 @@ import base64, csv, hashlib, html, json, os, re, shutil, subprocess, threading, 
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-TAG = "v0.10.3"
+TAG = "v0.10.4"
 BIN, CHROME = f"/usr/local/bin/stockmotion-{TAG}", "/usr/bin/google-chrome"
 BAWAAN = dict(res="1920x1080", fps=30, durasi=10, format="mp4-h264", preset="adobe", seed=1, blur=1, supersample=False, prioritas=5)
 # Nama format harus sama dengan mesin (engine::format_of).
@@ -21,6 +21,20 @@ def ekstrak(zip_path, tujuan):
                 raise ValueError(f"Path berbahaya di ZIP: {i.filename}")
         z.extractall(akar)
     return akar
+
+
+def sesuaikan(j):
+    """Di atas batas H.264 atau Adobe Stock: pakai format yang sanggup, dan catat perubahannya."""
+    w, h = map(int, str(j["res"]).split("x"))
+    ubah = []
+    if max(w, h) > 4096 and j["format"] in ("mp4-h264", "mov-h264"):
+        j["format"] = "mp4-h265"
+        ubah.append("format H.265 (H.264 maksimal 4096)")
+    if j["preset"] == "adobe" and (max(w, h) > 4096 or j["fps"] > 60):
+        j["preset"] = "bebas"
+        ubah.append("preset bebas (di luar batas Adobe Stock)")
+    if ubah:
+        j["catatan"] = ", ".join(ubah)
 
 
 def muat(proyek, timpa=None, draf=False):
@@ -55,8 +69,8 @@ def muat(proyek, timpa=None, draf=False):
         try:
             j.update(fps=int(j["fps"]), durasi=float(j["durasi"]), seed=int(j["seed"]), blur=int(j["blur"]), prioritas=int(j["prioritas"]))
             w, h = map(int, str(j["res"]).split("x"))
-            if not (16 <= w <= 4096 and 16 <= h <= 4096 and 1 <= j["fps"] <= 60 and 0 < j["durasi"] <= 60):
-                salah.append(f"{di}: res maks 4096, fps 1-60, durasi maks 60 detik")
+            if not (16 <= w <= 7680 and 16 <= h <= 7680 and 1 <= j["fps"] <= 144 and 0 < j["durasi"] <= 60):
+                salah.append(f"{di}: res maks 7680, fps 1-144, durasi maks 60 detik")
         except (ValueError, TypeError):
             salah.append(f"{di}: res, fps, durasi, seed, blur, atau prioritas bukan angka yang sah")
         if j["format"] not in EXT:
@@ -67,6 +81,8 @@ def muat(proyek, timpa=None, draf=False):
                 j["res"] = f"{round(w * 1080 / kecil / 2) * 2}x{round(h * 1080 / kecil / 2) * 2}"
             j.update(fps=min(j["fps"], 30), supersample=False, mode="DRAF")
         j["supersample"] = str(j["supersample"]).lower() in ("true", "1", "ya")
+        if not salah:
+            sesuaikan(j)
         jobs.append(j)
     if salah:
         raise ValueError("\n".join(salah))
@@ -292,6 +308,11 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
     def catat(pesan):
         alasan_serentak.append(f"{waktu(time.time() - mulai)}: {pesan}")
 
+    for c in sorted({j["catatan"] for j in antre if j.get("catatan")}):
+        catat(c)
+    # T4 gratis (2 inti): 2 job serentak terukur selalu lebih lambat (3 kali uji), jadi tidak dicoba.
+    if not paralel and penanda == "egl" and (os.cpu_count() or 2) <= 2:
+        tingkat["plafon"] = 1
     mampu = jumlah_paralel(max(1, len(antre)))
     if paralel > mampu:
         catat(f"PERINGATAN: PARALEL={paralel} melebihi perkiraan kemampuan mesin ini ({mampu} job)")

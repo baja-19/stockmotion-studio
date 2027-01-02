@@ -102,7 +102,9 @@ fn probe(path: &Path, entry: &str) -> Result<String, String> {
 pub fn analyze(path: &Path) -> Result<Report, String> {
     let rate = probe(path, "stream=r_frame_rate")?;
     let fps = match rate.split_once('/') { Some((a, b)) => a.parse::<f64>().unwrap_or(30.0) / b.parse::<f64>().unwrap_or(1.0).max(1.0), None => rate.parse().unwrap_or(30.0) };
-    let mut child = quiet(&mut Command::new(ffmpeg::bin("ffmpeg"))).args(["-v", "error", "-i"]).arg(path)
+    let mut child = quiet(&mut Command::new(ffmpeg::bin("ffmpeg"))).args(["-v", "error"])
+        // Mesin Linux: baca video di GPU bila ada, agar pemeriksaan tidak berebut CPU dengan render berikutnya.
+        .args(if cfg!(feature = "app") { &[][..] } else { &["-hwaccel", "auto"][..] }).arg("-i").arg(path)
         .args(["-vf", &format!("scale={W}:{H},format=gray"), "-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"])
         .stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| format!("FFmpeg tidak bisa dijalankan: {e}"))?;
     let mut out = child.stdout.take().unwrap();

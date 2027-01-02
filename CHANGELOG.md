@@ -1,5 +1,10 @@
 # Catatan perubahan
 
+## 0.10.4
+- Colab: batch sampai 7680x4320 dan 144 FPS. Di atas 4096 dipakai H.265; di luar batas Adobe Stock dipakai preset bebas. Keduanya dicatat di layar. **Belum diuji di T4.**
+- Colab T4 (2 inti): tidak lagi mencoba 2 job serentak.
+- Mesin Linux: pemeriksaan hasil membaca video di GPU bila ada. Pengaruhnya pada kecepatan belum diukur.
+
 ## 0.10.3
 - Mesin Linux (Colab): dengan NVENC, canvas diubah ke NV12 di GPU dan dikirim mentah tanpa JPEG. Bila gagal, otomatis kembali ke JPEG. T4, 10 motion 4K60 10 detik (laporan pemilik, dari biner percobaan dengan JavaScript yang sama; sisi Rust ditulis ulang): 1647 dtk menjadi 833 dtk. Biner rilis ini belum diukur di T4.
 - Notebook: tampilan progres lebih rapi, diperbarui tiap 3 detik, kode sel disembunyikan, tabel rincian per video di akhir. Pemakaian mesin di akhir kini rata-rata selama render.
