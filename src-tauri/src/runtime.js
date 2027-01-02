@@ -25,6 +25,7 @@
   performance.now = () => now;
   let scripted = false;
   const realTimeout = window.setTimeout.bind(window);
+  const realFetch = window.fetch.bind(window);
   window.requestAnimationFrame = (f) => { scripted = true; rafs.push([ids, f]); return ids++; };
   window.cancelAnimationFrame = (id) => { rafs = rafs.filter((r) => r[0] !== id); };
   const add = (f, ms, rep, args) => { scripted = true; const d = Math.max(rep ? 1 : 0, Number(ms) || 0); timers.push({ id: ids, at: now + d, f, rep: rep ? d : 0, args }); return ids++; };
@@ -99,7 +100,67 @@
     const extra = [...document.body.children].some((e) => e !== c[0] && !['SCRIPT', 'STYLE'].includes(e.tagName));
     return extra ? null : c[0];
   };
+  /* K-02 (mesin Linux): canvas diubah ke NV12 BT.709 rentang TV di GPU, lalu dikirim biner ke mesin.
+     Satu texel keluaran memuat 4 byte: lebar w/4, tinggi h*3/2. Baris baca pertama = baris atas gambar. */
+  const FS = `#version 300 es
+  precision highp float; precision highp int;
+  uniform sampler2D s; uniform int tinggi; out vec4 o;
+  vec3 px(int x, int y) { return texelFetch(s, ivec2(x, y), 0).rgb; }
+  float l(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+  vec2 uv(int x, int y) { vec3 a = (px(x, y) + px(x + 1, y) + px(x, y + 1) + px(x + 1, y + 1)) * 0.25; return vec2((a.b - l(a)) / 1.8556, (a.r - l(a)) / 1.5748); }
+  void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy); int x = p.x * 4;
+    if (p.y < tinggi) o = (16.0 + 219.0 * vec4(l(px(x, p.y)), l(px(x + 1, p.y)), l(px(x + 2, p.y)), l(px(x + 3, p.y)))) / 255.0;
+    else { int y = (p.y - tinggi) * 2; o = (128.0 + 224.0 * vec4(uv(x, y), uv(x + 2, y))) / 255.0; }
+  }`;
+  let nv = null, terkirim = Promise.resolve(null);
+  function pengubah(w, h) {
+    const gl = document.createElement('canvas').getContext('webgl2', { antialias: false });
+    if (!gl) throw new Error('WebGL2 tidak ada');
+    const pr = gl.createProgram();
+    for (const [jenis, isi] of [[gl.VERTEX_SHADER, '#version 300 es\nvoid main() { gl_Position = vec4(vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2.0 - 1.0, 0.0, 1.0); }'], [gl.FRAGMENT_SHADER, FS]]) {
+      const sh = gl.createShader(jenis); gl.shaderSource(sh, isi); gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+      gl.attachShader(pr, sh);
+    }
+    gl.linkProgram(pr); gl.useProgram(pr);
+    gl.uniform1i(gl.getUniformLocation(pr, 'tinggi'), h);
+    const rb = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, rb); gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, w / 4, h * 3 / 2);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer()); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, rb);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    /* Premultiply = ditumpuk di atas hitam, sama dengan keluaran JPEG. */
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    gl.disable(gl.DITHER); gl.viewport(0, 0, w / 4, h * 3 / 2);
+    const buf = new Uint8Array(w * h * 3 / 2);
+    return (sumber) => {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, sumber);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.readPixels(0, 0, w / 4, h * 3 / 2, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+      if (gl.isContextLost() || gl.getError()) throw new Error('WebGL gagal');
+      return buf;
+    };
+  }
   window.__motion = {
+    async nv12Siap() {
+      await init();
+      try { if (!solo() || W % 4 || H % 2) return ''; nv = nv || pengubah(W, H); return '1'; } catch (e) { return ''; }
+    },
+    /* Gambar frame t dan mulai mengirimnya; frame berikutnya digambar sambil yang ini terkirim. */
+    async nv12(t, alamat) {
+      const a = realNow(); await seek(t); const b = realNow();
+      let k = null;
+      try {
+        const c = solo();
+        if (!c) throw new Error('canvas tidak lagi satu layar penuh');
+        nv = nv || pengubah(W, H);
+        const isi = nv(c);
+        k = await terkirim; /* urutan frame tetap: paling banyak satu kiriman berjalan */
+        if (!k) terkirim = realFetch(alamat, { method: 'POST', body: isi }).then((r) => (r.ok ? null : 'kirim ditolak ' + r.status), (e) => String(e));
+      } catch (e) { k = String(e.message || e); }
+      return JSON.stringify({ e: errors.slice(0, 5), k, draw: b - a, grab: realNow() - b });
+    },
+    async nv12Selesai() { const k = await terkirim; terkirim = Promise.resolve(null); return JSON.stringify({ e: errors.slice(0, 5), k }); },
     async seek(t) { await seek(t); return JSON.stringify(errors.slice(0, 5)); },
     async frame(t) {
       const a = realNow(); await seek(t); const b = realNow(); const c = solo();

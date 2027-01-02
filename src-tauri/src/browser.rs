@@ -182,6 +182,30 @@ impl Worker {
         errors(&serde_json::from_str(&r).unwrap_or(Value::Null))
     }
 
+    /// K-02: true bila halaman bisa mengubah canvas ke NV12 di GPU.
+    pub fn nv12_ready(&mut self) -> Result<bool, String> { Ok(self.eval("window.__motion.nv12Siap()")? == "1") }
+
+    /// Gambar frame t; halaman mengirim NV12 ke `alamat` sambil frame berikutnya digambar.
+    pub fn nv12(&mut self, t: f64, alamat: &str) -> Result<(), String> {
+        let start = Instant::now();
+        let v = self.nv12_reply(&format!("window.__motion.nv12({t}, {})", json!(alamat)))?;
+        let (draw, grab) = (v["draw"].as_f64().unwrap_or(0.0) / 1000.0, v["grab"].as_f64().unwrap_or(0.0) / 1000.0);
+        self.timing.draw += draw;
+        self.timing.grab += grab;
+        self.timing.transfer += (start.elapsed().as_secs_f64() - draw - grab).max(0.0);
+        self.timing.frames += 1;
+        Ok(())
+    }
+
+    /// Tunggu kiriman terakhir selesai.
+    pub fn nv12_done(&mut self) -> Result<(), String> { self.nv12_reply("window.__motion.nv12Selesai()").map(drop) }
+
+    fn nv12_reply(&mut self, expr: &str) -> Result<Value, String> {
+        let v: Value = serde_json::from_str(&self.eval(expr)?).map_err(|e| e.to_string())?;
+        errors(&v["e"])?;
+        match v["k"].as_str() { Some(k) => Err(format!("NV12: {k}")), None => Ok(v) }
+    }
+
     /// Gambar satu frame pada waktu t. Hasilnya JPEG (mode cepat) atau PNG.
     pub fn frame(&mut self, t: f64) -> Result<Vec<u8>, String> {
         let b64 = base64::engine::general_purpose::STANDARD;

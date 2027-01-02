@@ -107,6 +107,30 @@ pub fn encode_args(st: &Settings, encoder: &str, frames: u64, sub: u32, out: &Pa
     a
 }
 
+/// K-02 (mesin Linux): canvas diubah ke NV12 di GPU dan dikirim mentah, tanpa JPEG.
+/// Dipakai dengan NVENC; SM_NV12=1 memaksa (untuk uji tanpa GPU), SM_NV12=0 mematikan.
+fn nv12_allowed(st: &Settings, encoder: &str) -> bool {
+    let pilihan = std::env::var("SM_NV12").unwrap_or_default();
+    !cfg!(feature = "app") && pilihan != "0" && (pilihan == "1" || encoder.ends_with("_nvenc"))
+        && st.fast && !st.alpha && !st.supersample && !st.dither && st.subframes == 1 && st.width % 4 == 0
+        && matches!(format_of(&st.format), Ok(("h264" | "h265", _)))
+}
+
+/// Argumen encoder untuk masukan NV12 yang sudah BT.709 rentang TV: tanpa filter dan tanpa konversi di CPU.
+pub fn encode_args_nv12(st: &Settings, encoder: &str, frames: u64, out: &Path) -> Vec<String> {
+    let mut a = encode_args(st, encoder, frames, 1, out);
+    let size = format!("{}x{}", st.width, st.height);
+    let at = a.iter().position(|x| x == "-f").unwrap();
+    let end = a.iter().position(|x| x == "-c:v").unwrap();
+    a.splice(at..end, s(&["-f", "rawvideo", "-pix_fmt", "nv12", "-s", &size, "-framerate", &rate(st.fps),
+        "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-i", "pipe:0"]));
+    // NVENC menerima NV12 langsung.
+    if encoder.ends_with("_nvenc") { let i = a.iter().rposition(|x| x == "-pix_fmt").unwrap(); a[i + 1] = "nv12".into(); }
+    let i = a.iter().position(|x| x == "-frames:v").unwrap();
+    a.splice(i..i, s(&["-color_range", "tv"]));
+    a
+}
+
 fn spec(local: &Local, id: &str, st: &Settings) -> Spec {
     let ss = if st.supersample { 2 } else { 1 };
     let (ow, oh) = (st.width * ss, st.height * ss);
@@ -538,6 +562,10 @@ pub fn render(local: &Local, raw: &Settings, work: &Path, ctl: &Arc<Control>, pr
     let id = local.add(&st.code, &st.project_dir);
     let sp = spec(local, &id, &st);
     let retried = AtomicU64::new(0);
+    let raw_ok = nv12_allowed(&st, &fixed.encoder);
+    let raw_off: Mutex<Option<String>> = Mutex::new(None); // sebab kembali ke JPEG
+    let raw_used = AtomicBool::new(false);
+    let real = Mutex::new((0.0f64, 0.0, 0.0, 0u64)); // waktu nyata: gambar, tangkap, transfer, frame
     let report = |done: u64, fps: f64, elapsed: f64, remaining: f64, measured: bool| Progress { done, total, fps, elapsed, eta: left_over(remaining, done, total), workers, encoder: fixed.encoder.clone(), sequential: fixed.sequential, warnings: fixed.warnings.clone(),
         measured, renderer: fixed.renderer.clone() };
     let run = || -> Result<(), String> {
@@ -553,18 +581,36 @@ pub fn render(local: &Local, raw: &Settings, work: &Path, ctl: &Arc<Control>, pr
                 let result = (|| -> Result<(), String> {
                     if worker.is_none() { let mut w = Worker::open(&sp, st.fast, !st.gpu)?; w.info()?; worker = Some((w, 0)); }
                     let (w, at) = worker.as_mut().unwrap();
+                    w.timing = Default::default();
                     if fixed.sequential { while *at < from { for k in 0..st.subframes { w.seek(time_of(&st, *at, k))?; } *at += 1; } }
-                    let mut enc = Encoder::start(&encode_args(&st, &fixed.encoder, n, st.subframes, &part))?;
+                    let raw = raw_ok && raw_off.lock().unwrap().is_none() && {
+                        let siap = w.nv12_ready()?;
+                        if !siap { *raw_off.lock().unwrap() = Some("kode tidak memakai satu canvas penuh atau WebGL2 tidak ada".into()); }
+                        siap
+                    };
+                    let args = if raw { encode_args_nv12(&st, &fixed.encoder, n, &part) } else { encode_args(&st, &fixed.encoder, n, st.subframes, &part) };
+                    let mut enc = Encoder::start(&args)?;
+                    let size = st.width as usize * st.height as usize * 3 / 2;
                     // Antrean pendek antara penangkap dan encoder: keduanya bekerja bersamaan, memori tetap terbatas.
                     let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(3);
                     let (enc, stopped) = std::thread::scope(|sc| {
-                        let writer = sc.spawn(move || -> Result<Encoder, String> { for img in rx { enc.write(&img)?; } Ok(enc) });
+                        let writer = sc.spawn(move || -> Result<(Encoder, u64), String> {
+                            let mut masuk = 0;
+                            for img in rx {
+                                if raw && img.len() != size { return Err(format!("NV12: ukuran frame {} byte, seharusnya {size}", img.len())); }
+                                enc.write(&img)?;
+                                masuk += 1;
+                            }
+                            Ok((enc, masuk))
+                        });
+                        let jalur = raw.then(|| local.add_frames(tx.clone()));
                         let captured = (|| -> Result<bool, String> {
                             for f in from..from + n {
                                 if ctl.stop() || failed.load(Ordering::SeqCst) { return Ok(true); }
                                 if attempt < fail_times() && i == fail_segment() && f > from { return Err("Kegagalan buatan untuk pengujian".into()); }
                                 if gpu_fail_at.is_some_and(|n| f >= n) { return Err("FFmpeg gagal: kegagalan GPU buatan".into()); }
-                                for k in 0..st.subframes { if tx.send(w.frame(time_of(&st, f, k))?).is_err() { return Ok(false); } }
+                                if let Some((_, alamat)) = &jalur { w.nv12(time_of(&st, f, 0), alamat)?; }
+                                else { for k in 0..st.subframes { if tx.send(w.frame(time_of(&st, f, k))?).is_err() { return Ok(false); } } }
                                 *at = f + 1;
                                 counted += 1;
                                 let d = done.fetch_add(1, Ordering::SeqCst) + 1;
@@ -576,14 +622,20 @@ pub fn render(local: &Local, raw: &Settings, work: &Path, ctl: &Arc<Control>, pr
                                 let (remaining, measured) = (eta(last, planned_all, left, elapsed), last.is_some());
                                 progress(report(d, new as f64 / elapsed.max(0.001), elapsed, remaining, measured));
                             }
+                            if raw { w.nv12_done()?; }
                             Ok(false)
                         })();
+                        if let Some((id, _)) = &jalur { local.drop_frames(id); }
                         drop(tx);
                         let written = writer.join().map_err(|_| "penulis frame berhenti mendadak".to_string())?;
-                        Ok::<_, String>((written?, captured?))
+                        let ((enc, masuk), stopped) = (written?, captured?);
+                        if raw && !stopped && masuk != n { return Err(format!("NV12: hanya {masuk} dari {n} frame sampai")); }
+                        Ok::<_, String>((enc, stopped))
                     })?;
                     if stopped { drop(enc); let _ = fs::remove_file(&part); return Ok(()); }
                     enc.finish()?;
+                    if raw { raw_used.store(true, Ordering::SeqCst); }
+                    { let (t, mut a) = (w.timing, real.lock().unwrap()); *a = (a.0 + t.draw, a.1 + t.grab, a.2 + t.transfer, a.3 + t.frames); }
                     fs::rename(&part, seg_path(i)).map_err(|e| e.to_string())?;
                     let round = finished.fetch_add(1, Ordering::SeqCst) + 1;
                     let cost = { let mut c = done_cost.lock().unwrap(); *c += planned(i); *c };
@@ -591,6 +643,8 @@ pub fn render(local: &Local, raw: &Settings, work: &Path, ctl: &Arc<Control>, pr
                     Ok(())
                 })();
                 if result.is_err() { done.fetch_sub(counted, Ordering::SeqCst); let _ = fs::remove_file(&part); }
+                // Percobaan berikutnya memakai JPEG bila jalur NV12 yang gagal.
+                if let Err(e) = &result { if raw_ok && e.starts_with("NV12") { raw_off.lock().unwrap().get_or_insert_with(|| e.clone()); } }
                 result
             }).map_err(|e| if e.starts_with("FFmpeg") { e } else { format!("Potongan {} dari {count} gagal setelah 3 percobaan: {e}", i + 1) })?;
         }
@@ -651,6 +705,11 @@ pub fn render(local: &Local, raw: &Settings, work: &Path, ctl: &Arc<Control>, pr
     let again = retried.load(Ordering::SeqCst);
     if again > 0 { notes.push(format!("{again} percobaan ulang")); }
     notes.push(fixed.stages.clone());
+    // "per frame" di atas berasal dari kalibrasi (jalur JPEG); ini angka dari render sebenarnya.
+    let (draw, grab, send, frames) = *real.lock().unwrap();
+    if frames > 0 { let ms = |x: f64| x * 1000.0 / frames as f64; notes.push(format!("render nyata: gambar {:.0} ms, tangkap {:.0} ms, transfer {:.0} ms", ms(draw), ms(grab), ms(send))); }
+    if let Some(e) = raw_off.lock().unwrap().as_ref() { notes.push(format!("NV12 gagal, memakai JPEG ({e})")); }
+    else if raw_used.load(Ordering::SeqCst) { notes.push("NV12 dari GPU".into()); }
     notes.extend(fixed.warnings.iter().filter(|w| w.contains("berurutan") || w.contains("tanpa GPU") || w.contains("tidak bisa dikendalikan")).cloned());
     if st.preset == "adobe" && fs::metadata(&out).map(|m| m.len() as f64 > 3.9e9).unwrap_or(false) { notes.push("PERINGATAN: di atas 3,9 GB".into()); }
     if st.ai_code { notes.push("Centang label AI saat mengunggah".into()); }
@@ -732,6 +791,12 @@ pub fn loop_check(local: &Local, raw: &Settings) -> Result<Loop, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test] fn nv12_tanpa_filter_dan_bertanda_bt709() {
+        let st = super::Settings { width: 3840, height: 2160, fps: 60.0, ..Default::default() };
+        let a = super::encode_args_nv12(&st, "h264_nvenc", 600, std::path::Path::new("x.mp4")).join(" ");
+        assert!(a.contains("-f rawvideo -pix_fmt nv12 -s 3840x2160 -framerate 60") && !a.contains("-vf") && !a.contains("image2pipe"), "{a}");
+        assert!(a.contains("-pix_fmt nv12 -b:v") && a.contains("-color_range tv -frames:v 600"), "{a}");
+    }
     use super::*;
 
     #[test]

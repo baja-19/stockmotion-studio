@@ -173,6 +173,26 @@ test('CB-03 --json: galat kode tidak diulang, berkas hilang tidak diulang', () =
   }
 });
 
+// K-02 (mesin Linux): SM_NV12=1 memaksa jalur NV12 tanpa NVENC.
+const yuvSsim = (a, b) => Number(/All:([0-9.]+)/.exec(cp.spawnSync('ffmpeg', ['-hide_banner', '-i', a, '-i', b, '-lavfi', 'ssim', '-f', 'null', '-'], { encoding: 'utf8' }).stderr)[1]);
+test('K-02 NV12: 80 frame berurutan, BT.709 rentang TV, mirip jalur JPEG', () => {
+  const r = render('nv12', [], { SM_NV12: '1' }, false), j = render('jpeg', [], { SM_NV12: '0' }, false);
+  ok(r.status === 0 && r.text.includes('NV12 dari GPU'), r.text);
+  ok(!j.text.includes('NV12'), j.text);
+  ok(frames(r.video).length === 80, 'jumlah frame ' + frames(r.video).length);
+  const tag = cp.execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=color_space,color_range', '-of', 'csv=p=0', r.video], { encoding: 'utf8' });
+  ok(tag.trim() === 'tv,bt709', 'tag warna ' + tag);
+  ok(yuvSsim(r.video, j.video) >= 0.98, 'SSIM ' + yuvSsim(r.video, j.video));
+});
+test('K-02 NV12 tidak bisa dipakai: kembali ke JPEG dan disebutkan sebabnya', () => {
+  const dua = path.join(dir, 'dua.html');
+  fs.writeFileSync(dua, fs.readFileSync(code, 'utf8') + '<div>teks</div>');
+  const out = path.join(dir, 'dua-hasil');
+  const r = cp.spawnSync(bin, ['cli', dua, '--res', '640x360', '--fps', '10', '--durasi', '8', '--worker', '1', '--out', out, '--kerja', out + '-kerja'], { env: { ...process.env, SM_NV12: '1' }, encoding: 'utf8' });
+  ok(r.status === 0 && r.stdout.includes('NV12 gagal, memakai JPEG'), r.stdout + r.stderr);
+  ok(frames(path.join(out, fs.readdirSync(out).find((f) => f.endsWith('.mp4')))).length === 80, 'jumlah frame');
+});
+
 fs.rmSync(dir, { recursive: true, force: true });
 console.log(failed ? `\n${failed} gagal` : '\nsemua lulus');
 process.exit(failed ? 1 : 0);

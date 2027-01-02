@@ -4,11 +4,14 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex};
 use tiny_http::{Header, Request, Response, Server};
 
 #[derive(Default)]
-struct Store { docs: HashMap<String, String>, media: HashMap<String, PathBuf>, projects: HashMap<String, PathBuf> }
+struct Store { docs: HashMap<String, String>, media: HashMap<String, PathBuf>, projects: HashMap<String, PathBuf>,
+    /// K-02: penerima frame mentah, satu per potongan.
+    frames: HashMap<String, SyncSender<Vec<u8>>> }
 
 #[derive(Clone)]
 pub struct Local { pub port: u16, store: Arc<Mutex<Store>>, next: Arc<AtomicU64> }
@@ -78,6 +81,14 @@ impl Local {
     }
     pub fn add_doc(&self, code: &str) -> String { let id = self.id(); self.store.lock().unwrap().docs.insert(id.clone(), page(code)); id }
     pub fn drop_doc(&self, id: &str) { let mut s = self.store.lock().unwrap(); s.docs.remove(id); s.projects.remove(id); }
+    /// Alamat sekali pakai untuk kiriman frame mentah dari halaman. Acak seperti alamat dokumen.
+    pub fn add_frames(&self, tx: SyncSender<Vec<u8>>) -> (String, String) {
+        let id = self.id();
+        self.store.lock().unwrap().frames.insert(id.clone(), tx);
+        let url = format!("http://127.0.0.1:{}/nv12/{id}", self.port);
+        (id, url)
+    }
+    pub fn drop_frames(&self, id: &str) { self.store.lock().unwrap().frames.remove(id); }
     pub fn add_media(&self, path: PathBuf) -> String {
         // ID tetap per berkas, jadi memuat ulang daftar tidak menambah entri.
         let id = { use std::hash::{Hash, Hasher}; let mut h = std::collections::hash_map::DefaultHasher::new(); path.hash(&mut h); format!("m{:x}", h.finish()) }; self.store.lock().unwrap().media.insert(id.clone(), path); format!("http://127.0.0.1:{}/media/{id}", self.port) }
@@ -95,9 +106,15 @@ pub fn mime(p: &std::path::Path) -> &'static str {
     }
 }
 
-fn serve(req: Request, store: Arc<Mutex<Store>>, port: u16) {
+fn serve(mut req: Request, store: Arc<Mutex<Store>>, port: u16) {
     let url = req.url().split('?').next().unwrap_or("").to_string();
-    if url == "/runtime.js" {
+    if let Some(id) = url.strip_prefix("/nv12/") {
+        let tx = store.lock().unwrap().frames.get(id).cloned();
+        let mut isi = Vec::with_capacity(req.body_length().unwrap_or(0).min(64 << 20));
+        // send memblokir saat antrean penuh, jadi halaman ikut menunggu (memori terbatas).
+        let ok = tx.is_some_and(|tx| req.as_reader().take(256 << 20).read_to_end(&mut isi).is_ok() && tx.send(isi).is_ok());
+        let _ = req.respond(Response::empty(if ok { 200 } else { 410 }));
+    } else if url == "/runtime.js" {
         let _ = req.respond(Response::from_string(include_str!("runtime.js")).with_header(h("content-type", "text/javascript")));
     } else if let Some(rest) = url.strip_prefix("/doc/") {
         let (id, file) = rest.split_once('/').unwrap_or((rest, ""));
@@ -114,9 +131,11 @@ fn serve(req: Request, store: Arc<Mutex<Store>>, port: u16) {
         }
         let me = format!("http://127.0.0.1:{port}");
         let extra = if dir.is_some() { me.as_str() } else { "" };
+        // K-02: hanya mesin Linux yang boleh mengirim frame, dan hanya ke server ini.
+        let kirim = if cfg!(feature = "app") { String::new() } else { format!("; connect-src {me}/nv12/") };
         match doc {
             Some(d) => { let _ = req.respond(Response::from_string(d).with_header(h("content-type", "text/html; charset=utf-8"))
-                .with_header(h("content-security-policy", &format!("default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' {me}; style-src 'unsafe-inline' {extra}; img-src data: blob: {extra}; font-src data: {extra}")))); }
+                .with_header(h("content-security-policy", &format!("default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' {me}; style-src 'unsafe-inline' {extra}; img-src data: blob: {extra}; font-src data: {extra}{kirim}")))); }
             None => { let _ = req.respond(Response::empty(404)); }
         }
     } else if let Some(id) = url.strip_prefix("/media/") {
