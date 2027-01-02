@@ -31,7 +31,8 @@ Animasi HTML/JS menjadi video. Mesin Rust menggerakkan Chrome headless (CDP) den
 | `colab/massal.py` | antrean batch, paralel, ulang, Drive, tampilan | `muat`, `sesuaikan`, `argumen`, `render_massal`, `angka_mesin`, `tampilan`, `siapkan` |
 | `colab/Render_Massal_v2.ipynb` | notebook pengguna; mengunduh `massal.py` dari `main` | |
 | `tes/render.test.js` | tes mesin ujung ke ujung | `render(nama, argumen, env, cpu)` |
-| `colab/tes/` | tes Python (20) | |
+| `colab/diagnosa.py` | K1/K2: matriks NVENC dan catatan FFmpeg dari biner rilis; notebook `Diagnosa_8K.ipynb` | `diagnosa`, `render` |
+| `colab/tes/` | tes Python (25) | |
 
 ## 3. Alur satu job
 
@@ -89,11 +90,13 @@ Tanpa GPU, angka kecepatan lokal tidak mewakili T4. Jangan dilaporkan sebagai ha
 - Lihat: `ffmpeg::pick_encoder` (uji di 25 fps, bukan laju asli; gagal = diam-diam pindah ke CPU), `calibrate`, `on_cpu`, cabang galat di akhir `render`.
 - Kerjakan: di T4 jalankan encode 3 frame `hevc_nvenc` 7680x4320 pada 30/60/120/144, simpan stderr asli. Bandingkan dengan argumen dari `encode_args`.
 - Lulus: pesan galat asli tercatat, atau terbukti NVENC menerima dan jalur mesin yang salah ditemukan. Rinci: PRD-Render-Studio §11.1.
+- Alat: `colab/Diagnosa_8K.ipynb`. Belum dijalankan di T4, jadi sebab belum diketahui.
 
 ### K2 [P0] Saat encoder CPU, jalur NV12 ikut mati
 - Bukti: `nv12_allowed` mensyaratkan `_nvenc`. Cadangan menjadi JPEG + `libx265 -preset medium` 10-bit (`encode_args`, cabang `"h265"`).
 - Kerjakan: ukur dulu dengan `SM_NV12=1 SM_FAKE_GPU=1` (encoder dipaksa ke CPU, gambar tetap di GPU). Jangan pakai `--cpu`: itu memindahkan gambar ke CPU juga. Bila lebih cepat, izinkan NV12 untuk encoder CPU di Linux.
 - Jangan ganti preset atau CRF x265 tanpa izin.
+- Pengukur sebelum/sesudah ada di `Diagnosa_8K.ipynb`. Mesin belum diubah.
 - Lulus: fps sebelum/sesudah di T4, SSIM terhadap jalur JPEG minimal 0,99.
 
 ### K3 [P0] Persiapan 11–43 dtk per video
