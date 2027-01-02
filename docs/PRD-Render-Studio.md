@@ -343,3 +343,187 @@ T4: batch tetap `colab/contoh-batch` (10 motion) pada 4K60 10 dtk, dan 1 motion 
 ## 10. Rilis
 
 Naikkan versi di `Cargo.toml`, `Cargo.lock`, `tauri.conf.json`, `ui/index.html`, `BACA-DULU.md`, `CHANGELOG.md`, dan `TAG` di `colab/massal.py` (beserta tesnya). Push ke `main` membuat rilis otomatis (sekitar 35 menit); notebook baru bisa mengunduh mesin setelah rilis terbit.
+
+## 11. Spesifikasi rinci per item
+
+Semua potongan kode di bawah adalah sketsa rancangan dan belum dikompilasi. Nama yang sudah ada di kode ditandai (ada); selebihnya baru.
+
+### 11.1 R-00 Diagnosis 8K
+
+Berkas: `colab/diagnosa.py` (pustaka standar), sel baru di notebook.
+
+Langkah:
+1. Cetak `nvidia-smi --query-gpu=name,driver_version,memory.total`, `ffmpeg -version`, `ffmpeg -encoders | grep nvenc`, `ffmpeg -h encoder=hevc_nvenc`.
+2. Jalankan matriks, 3 frame per kombinasi, sumber `lavfi color`, keluaran `-f null`:
+
+| Variabel | Nilai |
+|---|---|
+| ukuran | 3840x2160, 4096x2304, 7680x4320 |
+| laju | 30, 60, 120, 144 |
+| codec | h264_nvenc, hevc_nvenc |
+| tier (hevc) | main, high |
+| bitrate | bawaan, 100M, 240M, sesuai `encode_args` (0,09 bpp) |
+| pix_fmt | yuv420p, nv12 |
+
+3. Simpan `diagnosa.csv`: ukuran, laju, codec, tier, bitrate, pix_fmt, kode_keluar, 5 baris terakhir stderr, fps.
+4. Render 1 motion contoh 8K 60 fps 1 dtk lewat mesin, cetak `encoder` dari kejadian `mulai` (ada) dan `info` dari `selesai` (ada).
+
+Bila matriks berhasil tetapi mesin tetap memakai CPU, periksa `pick_encoder` (ada) dan `calibrate` (ada): catat argumen persis tiap panggilan FFmpeg ke stderr bila `SM_LOG_FFMPEG=1`.
+
+### 11.2 R-02 Baca balik asinkron
+
+Berkas: `runtime.js`, `browser.rs`, `engine.rs`.
+
+Struktur di halaman:
+
+```js
+const slot = () => ({ pbo: gl.createBuffer(), sync: null, indeks: -1 });
+// saat dibuat:
+gl.bindBuffer(gl.PIXEL_PACK_BUFFER, s.pbo);
+gl.bufferData(gl.PIXEL_PACK_BUFFER, w * h * 3 / 2, gl.STREAM_READ);
+// jeda satu putaran tanpa bergantung pada jam virtual:
+const kanal = new MessageChannel();
+const jeda = () => new Promise((ok) => { kanal.port1.onmessage = ok; kanal.port2.postMessage(0); });
+```
+
+Antarmuka Rust:
+
+```rust
+/// Render frame [dari, sampai) pada fps; halaman mengirim berurutan ke `alamat`.
+pub fn nv12_kelompok(&mut self, dari: u64, sampai: u64, fps: f64, offset: f64, alamat: &str) -> Result<Timing, String>;
+```
+
+Perubahan di `render()`:
+- Loop per frame menjadi loop per kelompok 30 frame.
+- `done`, `progress`, `cost_at`, `mark` dihitung dari penerima frame (thread penulis), bukan dari pemanggil CDP, agar progres tetap per detik.
+- `stop()` diperiksa antar kelompok; jeda paling lambat 1 kelompok.
+- `SM_RING=1..4` untuk percobaan; bawaan 3.
+
+Kasus uji (`tes/render.test.js`, dengan `SM_NV12=1` dan SwiftShader):
+1. Hasil identik per frame (`framemd5`) antara `SM_RING=1` dan `SM_RING=3`.
+2. Animasi yang menggambar nomor frame: urutan tidak tertukar.
+3. Jeda di tengah kelompok lalu lanjut: 80 frame, tidak ada ganda.
+4. Konteks WebGL hilang (dipaksa `WEBGL_lose_context`): potongan diulang dengan JPEG.
+
+### 11.3 R-04 Siapkan cepat
+
+Mode massal = `--layanan` atau `--worker 1`.
+
+| Langkah sekarang | Mode massal |
+|---|---|
+| Buka 2 Chrome di `calibrate` | 1 Chrome hangat |
+| Uji acak-akses 6 titik x 2 | 3 titik, di halaman yang sama dimuat ulang; hasil di-cache per hash berkas |
+| Sampel frame dan encode percobaan | tidak ada; ETA dari laju nyata setelah 2 dtk |
+| `pick_encoder` tiap job | cache per (codec, w, h, fps) |
+
+Ukur dan cetak: `buka_chrome_ms`, `muat_halaman_ms`, `uji_akses_ms`, `probe_ms`, `encoder_mulai_ms`.
+
+### 11.4 R-07 Batas dan durasi panjang
+
+| Tempat | Sekarang | Baru |
+|---|---|---|
+| `normalize` (engine.rs) durasi | 600 dtk | 14400 dtk |
+| `normalize` fps | 144 | 240 |
+| `normalize` sisi | 7680 | 8192, codec HEVC/ProRes |
+| `muat` (massal.py) | 7680, 144, 60 dtk | ikut mesin |
+| `ekstrak` | 500 MB | 2 GB, cek ruang disk dulu |
+
+Panjang potongan: 2 dtk (ada). Durasi 4 jam = 7200 potongan; `list.txt` dan pemindaian status harus tetap linier. Perkiraan ukuran sebelum mulai = bitrate x durasi x 2,2 (potongan + hasil). Bila kurang, tolak dengan angka butuh dan tersedia. Perubahan batas Windows tidak ikut.
+
+### 11.5 R-08 Mode layanan
+
+Berkas: `src-tauri/src/layanan.rs`, dipanggil dari `cli` bila argumen pertama `--layanan`.
+
+```rust
+#[derive(Deserialize)] #[serde(tag = "perintah", rename_all = "lowercase")]
+enum Perintah { Render(Job), Jeda { id: String }, Batal { id: String }, Keluar }
+
+#[derive(Serialize)] #[serde(tag = "tipe", rename_all = "lowercase")]
+enum Kejadian { Siap{..}, Rencana{..}, Progres{..}, Selesai{..}, Dijeda{ id: String }, Galat{ id: String, kode: String, pesan: String, bisa_diulang: bool } }
+```
+
+- Thread pembaca stdin mengirim ke `mpsc::channel`; thread utama memproses satu job pada satu waktu.
+- `Jeda`/`Batal` menyetel `Control` (ada) milik job aktif; untuk job yang belum mulai, dihapus dari antrean.
+- stdout hanya untuk JSON; log ke stderr.
+- stdin tertutup = selesaikan potongan berjalan, tutup Chrome (`browser::drain`, ada), keluar.
+- Variabel statis per job harus direset: `GAMBAR_TETAP_GPU`, cache `encoder_fps` (ada di engine.rs).
+
+Kode galat: `KODE_ANIMASI`, `NVENC_DITOLAK`, `FFMPEG`, `CHROME`, `DISK`, `BERKAS`, `BATAS`.
+
+Uji: 3 job berurutan dalam 1 proses (hasil identik dengan 3 proses terpisah); batal saat render; perintah tidak sah tidak mematikan proses.
+
+### 11.6 R-09 Penjadwal
+
+```python
+@dataclass
+class Job:
+    id: str; nama: str; berkas: str
+    lebar: int; tinggi: int; fps: int; durasi: float; format: str; seed: int
+    status: str = "antre"; frame: int = 0; total: int = 0; percobaan: int = 0
+    label: list = field(default_factory=list); error: str = ""; hasil: str = ""
+
+class Antrean:      # tambah, hapus, pindah, berikutnya, simpan_atomik, muat
+class Mesin:        # Popen layanan, kirim(dict), baca kejadian di thread, hidupkan ulang
+class Pemantau:     # sampel 1 dtk, cincin 3600 sampel, tulis metrik.csv
+class Penjadwal:    # loop: ambil job, kirim, terapkan kejadian, serahkan ke Penyalin
+class Api:          # fungsi yang didaftarkan ke Colab, hanya menyentuh Antrean dan Penjadwal
+```
+
+Semua perubahan state lewat satu `threading.Lock`. Tiap perubahan menaikkan `versi_state`; `studio.keadaan(v)` mengembalikan hanya yang berubah sesudah `v`.
+
+Uji (`test_studio.py`, mesin tiruan seperti di `test_massal.py`): tambah saat berjalan; urutan setelah dipindah; lanjut setelah proses dimatikan; antrean rusak tidak menghapus hasil; galat kode tidak diulang; galat Chrome diulang 2 kali.
+
+### 11.7 R-10 Panel
+
+Elemen: `#jatuh` (area tarik), `#pilih` (input berkas), `#bilah` (jeda antrean, ringkasan mesin), `#daftar` (tabel, satu `<tr data-id>` per job), `#grafik` (SVG polyline), `#pengaturan` (laci per berkas).
+
+```js
+jatuh.ondragover = (e) => e.preventDefault();
+jatuh.ondrop = async (e) => { e.preventDefault(); for (const f of e.dataTransfer.files) await unggah(f); };
+async function unggah(f) {
+  const POTONG = 256 * 1024, n = Math.ceil(f.size / POTONG) || 1, id = crypto.randomUUID();
+  for (let i = 0; i < n; i++) {
+    const b = await f.slice(i * POTONG, (i + 1) * POTONG).arrayBuffer();
+    await google.colab.kernel.invokeFunction('studio.unggah_potong', [id, f.name, i, n, keBase64(b)], {});
+  }
+}
+```
+
+- Perbarui hanya sel yang berubah (`textContent`, lebar bar). Jangan mengganti `innerHTML` seluruh tabel.
+- Nama berkas selalu lewat `textContent`.
+- Tarik folder memakai `webkitGetAsEntry`; bila tidak tersedia, minta ZIP.
+- Gambar kecil 160 px, dikirim sekali.
+- Mode gelap dan terang mengikuti warna teks induk.
+
+Terima bila: tarik 10 berkas, render, tambah 2 berkas saat berjalan, batal 1, ulangi 1; tidak ada muat ulang halaman; gulir tetap lancar.
+
+### 11.8 R-11 Data mesin
+
+| Data | Sumber |
+|---|---|
+| CPU total dan per inti | `/proc/stat` |
+| RAM | `/proc/meminfo` MemTotal, MemAvailable |
+| GPU, NVENC, RAM GPU | `nvidia-smi --query-gpu=utilization.gpu,utilization.encoder,memory.used` (ada di `angka_mesin`) |
+| Sesi NVENC | `--query-gpu=encoder.stats.sessionCount,encoder.stats.averageFps` |
+| Disk | `shutil.disk_usage` |
+| frame per detik | selisih `frame` dari kejadian `progres` |
+
+Bila NVENC terbaca 0% padahal encoder `*_nvenc` dan `sessionCount` lebih dari 0, tampilkan `sessionCount` dan `averageFps` sebagai bukti pemakaian.
+
+## 12. Risiko
+
+| Risiko | Dampak | Penanganan |
+|---|---|---|
+| NVENC T4 atau FFmpeg Colab menolak 8K | 8K tetap sekitar 1 fps | R-00 dulu; laporkan batas, jangan janjikan |
+| 2 vCPU menjadi batas salin 8K (498 MB/dtk pada 10 fps) | fps rendah walau GPU kosong | R-03 dan R-05; runtime berinti banyak |
+| PBO tidak mempercepat di ANGLE | tidak ada perbaikan | buang bila di bawah 10% |
+| Callback Colab tidak terlayani saat render | panel tidak responsif | buktikan sebelum R-10 |
+| Runtime gratis terputus | antrean hilang | simpan keadaan dan potongan ke Drive |
+| RAM 12,7 GB pada 8K | proses dimatikan | 1 Chrome, antrean 3 frame, catat puncak RAM |
+
+## 13. Definisi selesai
+
+1. Tabel sebelum dan sesudah dari T4 untuk 4K60 (10 motion) dan 8K144 (1 motion 2 dtk).
+2. Semua tes di bagian 9 dan 11 lulus.
+3. Notebook baru dijalankan dari awal di runtime kosong.
+4. `CHANGELOG.md` menyebut yang sudah dan belum diuji.
