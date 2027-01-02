@@ -173,7 +173,8 @@ test('CB-03 --json: galat kode tidak diulang, berkas hilang tidak diulang', () =
   }
 });
 
-// K-02 (mesin Linux): SM_NV12=1 memaksa jalur NV12 tanpa NVENC.
+// K-02 hanya ada di mesin Linux (aplikasi Windows tidak memakainya). SM_NV12=1 memaksa jalur NV12 tanpa NVENC.
+if (process.platform === 'linux') {
 const yuvSsim = (a, b) => Number(/All:([0-9.]+)/.exec(cp.spawnSync('ffmpeg', ['-hide_banner', '-i', a, '-i', b, '-lavfi', 'ssim', '-f', 'null', '-'], { encoding: 'utf8' }).stderr)[1]);
 test('K-02 NV12: 80 frame berurutan, BT.709 rentang TV, mirip jalur JPEG', () => {
   // Runner tanpa GPU: WebGL2 perangkat lunak harus diminta sendiri.
@@ -194,6 +195,7 @@ test('K-02 NV12 tidak bisa dipakai: kembali ke JPEG dan disebutkan sebabnya', ()
   ok(r.status === 0 && r.stdout.includes('NV12 gagal, memakai JPEG'), r.stdout + r.stderr);
   ok(frames(path.join(out, fs.readdirSync(out).find((f) => f.endsWith('.mp4')))).length === 80, 'jumlah frame');
 });
+}
 
 fs.rmSync(dir, { recursive: true, force: true });
 console.log(failed ? `\n${failed} gagal` : '\nsemua lulus');
