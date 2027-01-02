@@ -1,7 +1,9 @@
 # Catatan perubahan
 
-## Belum dirilis
-
+## 0.10.3
+- Mesin Linux (Colab): dengan NVENC, canvas diubah ke NV12 di GPU dan dikirim mentah tanpa JPEG. Bila gagal, otomatis kembali ke JPEG. T4, 10 motion 4K60 10 detik (laporan pemilik, dari biner percobaan dengan JavaScript yang sama; sisi Rust ditulis ulang): 1647 dtk menjadi 833 dtk. Biner rilis ini belum diukur di T4.
+- Notebook: tampilan progres lebih rapi, diperbarui tiap 3 detik, kode sel disembunyikan, tabel rincian per video di akhir. Pemakaian mesin di akhir kini rata-rata selama render.
+- Aplikasi Windows tidak memakai jalur NV12.
 - K-00, K-01: `colab/Ukur_Kinerja.ipynb` dan `colab/ukur.py` mengukur waktu tiap tahap per frame 4K60 dan dukungan WebCodecs. **Belum dijalankan di T4, jadi belum ada angka kecepatan.** Diuji di kontainer Linux tanpa GPU.
 - Bersih-bersih: mode percobaan `SM_GPU_DECODE` dihapus (terukur tidak lebih cepat di T4).
 

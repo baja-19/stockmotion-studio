@@ -155,7 +155,17 @@ class Uji(unittest.TestCase):
         layar = []
         batch("biasa", "biasa", lapor=lambda s: layar.append(massal.tampilan(s)), env={"TIRUAN_DETIK": "0.3"})
         self.assertTrue(any("CPU " in x and "RAM " in x and " fps" in x for x in layar))
-        self.assertEqual(massal.TAG, "v0.10.2")
+        self.assertEqual(massal.TAG, "v0.10.3")
+
+    def test_rincian_nyata_dan_layar_hemat(self):
+        d = massal.per_frame("per frame: gambar 1 ms, tangkap 400 ms, transfer 5 ms, encode 20 ms · render nyata: gambar 2 ms, tangkap 90 ms, transfer 3 ms · NV12 dari GPU · siapkan 12.5 dtk")
+        self.assertEqual((d["tangkap_ms"], d["jalur"], d["siapkan_dtk"]), (90, "NV12", 12.5))
+        tampil = []
+        lapor = massal.layar_hemat(tampil.append, jeda=60)
+        for akhir in (False, False, False, True):
+            lapor({"akhir": akhir})
+        self.assertEqual([s["akhir"] for s in tampil], [False, True])
+        self.assertEqual(massal.rata_mesin([{"gpu": 40, "cpu": 90}, {"gpu": 60, "cpu": ""}]), {"cpu": 90.0, "gpu": 50.0})
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@ import base64, csv, hashlib, html, json, os, re, shutil, subprocess, threading, 
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-TAG = "v0.10.2"
+TAG = "v0.10.3"
 BIN, CHROME = f"/usr/local/bin/stockmotion-{TAG}", "/usr/bin/google-chrome"
 BAWAAN = dict(res="1920x1080", fps=30, durasi=10, format="mp4-h264", preset="adobe", seed=1, blur=1, supersample=False, prioritas=5)
 # Nama format harus sama dengan mesin (engine::format_of).
@@ -126,20 +126,55 @@ def baris_mesin(s):
     return " | ".join(isi)
 
 
+WARNA = {"selesai": "#188038", "gagal": "#d93025", "jalan": "#1a73e8", "periksa": "#b06000", "antre": "#9aa0a6"}
+
+
+def batang(persen, warna="#1a73e8", tinggi=8):
+    return (f'<div style="background:rgba(128,128,128,.25);border-radius:9px;height:{tinggi}px">'
+            f'<div style="background:{warna};border-radius:9px;height:{tinggi}px;width:{min(100, max(0, persen)):.0f}%"></div></div>')
+
+
 def tampilan(s, gif=None):
-    """HTML gambar loading, progres batch, dan perkiraan sisa waktu."""
-    gambar = (f'<img src="data:image/gif;base64,{gif}" width="64">' if gif else
-              '<div style="width:48px;height:48px;border:6px solid #ccc;border-top-color:#1a73e8;border-radius:50%;animation:p 1s linear infinite"></div>')
-    if s["akhir"]:
-        gambar = "<b>Selesai</b>"
-    baris = "".join(f"<tr><td>{html.escape(i)}</td><td>{r['status']}</td><td>{r['frame']}/{r['total']}</td><td>{html.escape(r.get('error', ''))[:120]}</td></tr>"
-                    for i, r in s["job"].items())
+    """Panel progres. Tanpa animasi CSS dan tanpa <style>, agar ringan di Colab."""
+    judul = ("[DRAF] " if any(r.get("mode") for r in s["job"].values()) else "") + html.escape(s["nama"])
+    selesai = sum(r["status"] == "selesai" for r in s["job"].values())
     sisa = "menghitung..." if s["sisa"] is None else waktu(s["sisa"])
-    return (f'<style>@keyframes p{{to{{transform:rotate(360deg)}}}}</style>{gambar}<h3>{"[DRAF] " if any(r.get("mode") for r in s["job"].values()) else ""}{html.escape(s["nama"])}: {s["persen"]:.0f}%</h3>'
-            f'<progress value="{s["persen"]}" max="100" style="width:100%"></progress><p>Berjalan {waktu(s["lama"])} | Sisa sekitar {sisa} | {s["paralel"]} job serentak</p>'
-            f'<p>{"<br>".join(html.escape(a) for a in s.get("alasan", []))}</p>'
-            f'<p><b>{baris_mesin(s)}</b></p>'
-            f'<table><tr><th>Job</th><th>Status</th><th>Frame</th><th>Catatan</th></tr>{baris}</table>')
+    status = "Selesai" if s["akhir"] else f"Sisa sekitar {sisa}"
+    gambar = f'<img src="data:image/gif;base64,{gif}" width="40" style="vertical-align:middle;margin-right:8px">' if gif and not s["akhir"] else ""
+    baris = "".join(
+        f'<tr><td style="text-align:left;padding:3px 12px 3px 0">{html.escape(i)}</td>'
+        f'<td style="text-align:left;padding:3px 12px 3px 0;color:{WARNA.get(r["status"], "inherit")}">{r["status"]}</td>'
+        f'<td style="width:180px;padding:3px 12px 3px 0">{batang(100 * r["frame"] / max(1, r["total"]), WARNA.get(r["status"], "#1a73e8"), 6)}</td>'
+        f'<td style="padding:3px 12px 3px 0">{r["frame"]}/{r["total"]}</td>'
+        f'<td style="text-align:left">{html.escape(r.get("error", ""))[:120]}</td></tr>'
+        for i, r in s["job"].items())
+    catatan = "<br>".join(html.escape(a) for a in s.get("alasan", []))
+    return (f'<div style="max-width:720px">{gambar}<b style="font-size:16px">{judul}: {s["persen"]:.0f}%</b> &nbsp; {selesai}/{len(s["job"])} video'
+            f'<div style="margin:8px 0">{batang(s["persen"])}</div>'
+            f'<div>Berjalan {waktu(s["lama"])} &middot; {status} &middot; {s["paralel"]} job serentak</div>'
+            f'<div style="margin:4px 0 8px">{"Rata-rata: " if s["akhir"] else ""}{baris_mesin(s)}</div>'
+            f'<table style="border-collapse:collapse;font-size:13px">{baris}</table>'
+            f'<div style="font-size:12px;opacity:.7;margin-top:6px">{catatan}</div></div>')
+
+
+def layar_hemat(perbarui, jeda=3.0):
+    """Lapor yang memperbarui layar paling sering tiap `jeda` detik; keadaan akhir selalu ditampilkan."""
+    lalu = [float("-inf")]
+
+    def lapor(s):
+        if s["akhir"] or time.monotonic() - lalu[0] >= jeda:
+            lalu[0] = time.monotonic()
+            perbarui(s)
+    return lapor
+
+
+def tabel_hasil(hasil):
+    """Tabel teks untuk disalin ke pengembang: waktu tiap video dan rincian per frame."""
+    baris = ["| Video | Status | Detik | Jalur | Siapkan (dtk) | Gambar | Tangkap | Transfer | (ms per frame) |", "|---|---|---|---|---|---|---|---|---|"]
+    for i, r in hasil["job"].items():
+        isi = [i, r["status"]] + [r.get(k, "-") for k in ("detik", "jalur", "siapkan_dtk", "gambar_ms", "tangkap_ms", "transfer_ms")]
+        baris.append("| " + " | ".join(map(str, isi)) + " | |")
+    return "\n".join(baris)
 
 
 # Galat karena mesin kewalahan; hanya ini yang menurunkan jumlah serentak.
@@ -172,10 +207,33 @@ def angka_mesin(lalu):
     return d
 
 
+def rata_mesin(sampel):
+    """Rata-rata selama render. Sampel terakhir saja menyesatkan: mesin sudah diam."""
+    hasil = {}
+    for k in ("cpu", "ram_gb", "gpu", "nvenc", "vram_gb"):
+        v = [x[k] for x in sampel if x.get(k) not in (None, "")]
+        if v:
+            hasil[k] = round(sum(v) / len(v), 1)
+    return hasil
+
+
 def per_frame(info):
-    """Waktu per frame dari keterangan mesin: 'per frame: gambar 5 ms, tangkap 90 ms, ...'."""
-    m = re.search(r"per frame: gambar (\d+) ms, tangkap (\d+) ms, transfer (\d+) ms, encode (\d+) ms", info or "")
-    return dict(zip(("gambar_ms", "tangkap_ms", "transfer_ms", "encode_ms"), map(int, m.groups()))) if m else {}
+    """Rincian dari keterangan mesin. Angka render nyata diutamakan daripada angka kalibrasi."""
+    info = info or ""
+    hasil = {}
+    m = re.search(r"render nyata: gambar (\d+) ms, tangkap (\d+) ms, transfer (\d+) ms", info)
+    if m:
+        hasil = dict(zip(("gambar_ms", "tangkap_ms", "transfer_ms"), map(int, m.groups())))
+    else:
+        m = re.search(r"per frame: gambar (\d+) ms, tangkap (\d+) ms, transfer (\d+) ms, encode (\d+) ms", info)
+        if m:
+            hasil = dict(zip(("gambar_ms", "tangkap_ms", "transfer_ms", "encode_ms"), map(int, m.groups())))
+    if hasil:
+        hasil["jalur"] = "NV12 gagal, JPEG" if "NV12 gagal" in info else "NV12" if "NV12 dari GPU" in info else "JPEG"
+    m = re.search(r"siapkan ([\d.]+) dtk", info)
+    if m:
+        hasil["siapkan_dtk"] = float(m[1])
+    return hasil
 
 
 def argumen(job, berkas, out, kerja, thread, sendiri):
@@ -229,7 +287,7 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
     gelombang, sukses, berjalan_sejak = [0], [0], {}
     batas, mulai, dilewati = [J if paralel else 1], time.time(), sum(r["frame"] for r in status.values())
     kunci_data = threading.Lock()
-    alasan_serentak, mesin_kini = [], {}
+    alasan_serentak, mesin_kini, sampel = [], {}, []
 
     def catat(pesan):
         alasan_serentak.append(f"{waktu(time.time() - mulai)}: {pesan}")
@@ -248,7 +306,7 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
             beres = sum(r["total"] if r["status"] in ("selesai", "gagal", "periksa") else r["frame"] for r in status.values())
             baru, lewat = beres - dilewati, time.time() - mulai
             sisa = (total - beres) / (baru / lewat) if baru > 0 else None
-            return dict(nama=nama, persen=100 * beres / total, lama=lewat, sisa=0 if akhir else sisa, paralel=batas[0], akhir=akhir, alasan=alasan_serentak[-4:], mesin=dict(mesin_kini), fps=max(0, baru) / max(1e-6, lewat),
+            return dict(nama=nama, persen=100 * beres / total, lama=lewat, sisa=0 if akhir else sisa, paralel=batas[0], akhir=akhir, alasan=alasan_serentak[-4:], mesin=rata_mesin(sampel) if akhir else dict(mesin_kini), fps=max(0, baru) / max(1e-6, lewat),
                         job={i: dict(r) for i, r in status.items()})
 
     def ke_drive(*berkas):
@@ -401,6 +459,8 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
                 frame = sum(r["frame"] for r in status.values())
             angka = angka_mesin(cpu_lalu)
             mesin_kini.update(angka)
+            if jalan:
+                sampel.append(angka)
             tulis_metrik.writerow(dict(detik=round(time.time() - mulai, 1), jalan=len(jalan), frame=frame, **angka))
             metrik.flush()
         if lapor:
@@ -412,7 +472,7 @@ def render_massal(proyek, hasil, env=None, prefix=(), paralel=0, lapor=None, pen
     hambatan = "Hambatan terbesar per frame: {0} {1:.0f} ms".format(max(rata, key=rata.get)[:-3], max(rata.values())) if rata else ""
     simpan()
     with open(akar / "laporan.csv", "w", newline="") as f:
-        w = csv.DictWriter(f, ["id", "status", "mode", "detik", "total", "ukuran", "encoder", "renderer", "cek", "alasan", "percobaan", "galat_pertama", "gambar_ms", "tangkap_ms", "transfer_ms", "encode_ms", "error"], extrasaction="ignore")
+        w = csv.DictWriter(f, ["id", "status", "mode", "detik", "total", "ukuran", "encoder", "renderer", "cek", "alasan", "percobaan", "galat_pertama", "jalur", "siapkan_dtk", "gambar_ms", "tangkap_ms", "transfer_ms", "encode_ms", "error"], extrasaction="ignore")
         w.writeheader()
         w.writerows({"id": i, **r, "galat_pertama": (r.get("riwayat") or [{}])[0].get("galat", "")} for i, r in status.items())
     with zipfile.ZipFile(akar / f"hasil-{nama}.zip", "w") as z:
